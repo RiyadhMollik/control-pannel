@@ -69,9 +69,9 @@ The ports are only reachable from this machine:
 | 0 | Agent, store, web service, login, design system, WHM and cPanel shells, installer, test server | built |
 | 1 | Packages, Feature Manager, accounts (create, modify, password, quota, suspend, terminate), resellers, log in to cPanel, Basic Setup, Branding, brute-force and password-strength settings, services, processes, audit log, cPanel preferences | built |
 | 2 | File Manager (editor, upload/download, archives, permissions, trash), Images, Directory Privacy, Disk Usage, FTP accounts and connections (Pure-FTPd), Backup and Backup Wizard, WHM Backup Configuration and Restoration, Git with .cpanel.yml deploys, MySQL Databases, Database Wizard, Remote MySQL, phpMyAdmin single sign-on, WHM MySQL Overview and Processes | built |
-| 3 | Domains, subdomains, aliases, redirects, DNS (BIND), AutoSSL, .htaccess tools | planned |
+| 3 | Domains (addon, sub, alias), Redirects, Zone Editor, Site Publisher, Hotlink Protection, Indexes, Error Pages, MIME Types, SSL/TLS (keys, CSRs, certificates, install), SSL/TLS Status and AutoSSL (certbot), WHM DNS Zone Manager, Add/Delete Zone, Zone Templates, Nameserver Selection, Manage AutoSSL, Manage SSL Hosts | built |
 | 4 | Email (Postfix, Dovecot, DKIM, spam filtering, Roundcube) | planned |
-| 5 | Metrics, SSH keys, IP blocker, two-factor, API tokens, ModSecurity, ClamAV, firewall | planned |
+| 5 | Metrics, Leech Protection, SSH keys, IP blocker, two-factor, API tokens, ModSecurity, ClamAV, firewall | planned |
 | 6 | MultiPHP, Site Software, Node.js and Python apps, Terminal, Cron, Track DNS, User Manager, Tweak Settings | planned |
 
 Tools from later phases appear in menus marked as not yet available.
@@ -83,6 +83,14 @@ Tools from later phases appear in menus marked as not yet available.
 - phpMyAdmin runs on an internal nginx (127.0.0.1:2090) with its own PHP-FPM pool. The panel proxies `/3rdparty/phpMyAdmin/` and signs in with a two-hour `cpses_` MySQL user, limited to the account's databases (all databases for WHM root). These users are removed on expiry, suspend and terminate.
 - FTP users are Pure-FTPd virtual users mapped to the account's uid and jailed in their folder. The user database is regenerated on every change and on suspend, so suspended accounts cannot log in.
 - Git clones may use only https, http, ssh and git transports.
+
+### How Phase 3 stays safe
+- DNS zones are kept in the panel's database and written to `/etc/bind/cp/zones/` only after `named-checkzone` accepts them; a rejected change is rolled back. BIND answers only for its own zones (no recursion).
+- Accounts can edit their own zones but not the apex NS records; resellers see only their accounts' zones.
+- Document roots must be inside `public_html`. A new domain is refused if it, or a domain above it, belongs to another account.
+- `.htaccess` tools write marked blocks as the account, generated only from validated values; a symlinked `.htaccess` is refused.
+- Private keys of installed certificates are root-only (`/etc/cp/ssl/domains/<domain>/key.pem`, 0600). Keys are checked against the certificate before install.
+- Force HTTPS keeps `/.well-known/acme-challenge/` on plain HTTP so renewals still work.
 
 ## Agent CLI (root)
 

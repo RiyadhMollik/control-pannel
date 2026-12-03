@@ -292,3 +292,18 @@ table.t .empty { text-align: center; color: var(--muted); padding: 28px; }
 .input-group > .addon:first-child + input { border-radius: 0 var(--radius) var(--radius) 0; }
 .input-group > .addon:not(:first-child):not(:last-child) { border-radius: 0; }
 .input-group > .addon:not(:first-child):not(:last-child) + select { border-radius: 0 var(--radius) var(--radius) 0; border-left: 0; }
+
+/* ---- Phase 3: domains, DNS, SSL */
+.choice > label { display: flex; gap: 8px; align-items: baseline; border: 1px solid var(--border); background: var(--panel); border-radius: var(--radius); padding: 10px 12px; cursor: pointer; }
+.choice > label:has(input:checked) { border-color: var(--link); background: var(--info-bg); }
+.choice > label b { display: inline; font-size: inherit; margin: 0; color: var(--text); }
+.choice.inline { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.choice.inline > label { padding: 4px 10px; }
+.choice.cards > label.card-choice { flex-direction: column; gap: 4px; }
+.choice.cards > label.card-choice input { align-self: flex-start; }
+.mono.wrap, .wrap { word-break: break-all; white-space: normal; }
+details.f > summary { cursor: pointer; color: var(--link); margin-bottom: 8px; }
+.btn.small { padding: 3px 8px; font-size: 12px; }
+.btn-row.wrap { flex-wrap: wrap; margin-bottom: 8px; }
+textarea.small { font-size: 12px; }
+[hidden] { display: none !important; }

@@ -113,6 +113,17 @@ async function createBackup(store, account, outFile, log = () => {}) {
       ftp: store.all('SELECT * FROM ftp_accounts WHERE account = ?', account),
       git: store.all('SELECT * FROM git_repos WHERE account = ?', account),
       remoteMysql: store.all('SELECT * FROM remote_mysql WHERE account = ?', account),
+      dnsZones: store.all('SELECT zone FROM dns_zones WHERE account = ?', account).map(({ zone }) => ({ zone, records: store.all('SELECT name, ttl, type, value FROM dns_records WHERE zone = ?', zone) })),
+      redirects: store.all('SELECT domain, path, code, target, www, wildcard FROM redirects WHERE account = ?', account),
+      webSettings: store.all('SELECT key, value FROM web_settings WHERE account = ?', account),
+      sslLibrary: {
+        keys: store.all('SELECT label, type, pem, created FROM ssl_keys WHERE account = ?', account),
+        certs: store.all('SELECT pem, names, issuer, not_after, self_signed, created FROM ssl_certs WHERE account = ?', account),
+      },
+      sslInstalled: store.all('SELECT domain, source FROM ssl_installed WHERE account = ?', account).map((r) => {
+        const dir = require('./certs').domainDir(r.domain);
+        try { return { ...r, cert: fs.readFileSync(path.join(dir, 'cert.pem'), 'utf8'), key: fs.readFileSync(path.join(dir, 'key.pem'), 'utf8') }; } catch { return null; }
+      }).filter(Boolean),
       mysqlUsers: await mysql.available() ? await mysqlUsers(account) : [],
       databases: dbs,
     };
