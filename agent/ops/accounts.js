@@ -4,6 +4,7 @@ const v = require('../../shared/validate');
 const linux = require('../lib/linux');
 const webconf = require('../lib/webconf');
 const mysql = require('../lib/mysql');
+const dnsLib = require('../lib/dns');
 const quota = require('../lib/quota');
 const { hashPassword, checkStrength } = require('./auth');
 const { getPackage, disabledFeatures, fill } = require('./packages');
@@ -41,10 +42,10 @@ function mine(ctx, username) {
 }
 
 // Rewrites every web config file of an account from the database.
-async function syncWeb(store, username) {
+async function syncWeb(store, username, gone = []) {
   const a = row(store, username);
   if (!a) return;
-  const { changes, reload } = webconf.accountChanges({ username: a.username, suspended: !!a.suspended }, domainsOf(store, username), a.php_version);
+  const { changes, reload } = webconf.accountChanges({ username: a.username, suspended: !!a.suspended }, domainsOf(store, username), a.php_version, { gone });
   await webconf.apply(changes, reload);
 }
 
@@ -150,6 +151,11 @@ const ops = {
         if (php) { await syncWeb(store, username); log.push(`Wrote web server configuration (PHP ${php})`); } else {
           await syncWeb(store, username); log.push('Wrote web server configuration (no PHP-FPM installed)');
         }
+        if (await dnsLib.available()) {
+          try {
+            if (!store.get('SELECT 1 FROM dns_zones WHERE zone = ?', domain)) { await dnsLib.createZone(store, domain, username, ip); log.push('Created the DNS zone'); }
+          } catch (e) { log.push(`DNS zone not created: ${e.message}`); }
+        }
         return { account: publicAccount(store, row(store, username)), log };
       } catch (e) {
         for (const fn of undo.reverse()) { try { await fn(); } catch { /* best effort */ } }
@@ -194,6 +200,13 @@ const ops = {
       if (args.domain && args.domain !== a.domain) {
         if (args.domain.startsWith('www.')) throw httpError(400, 'Enter the domain without "www."');
         if (store.get('SELECT domain FROM domains WHERE domain = ?', args.domain)) throw httpError(409, 'That domain already exists on this server');
+        const zoneOwner = store.get('SELECT account FROM dns_zones WHERE zone = ?', args.domain);
+        if (zoneOwner && zoneOwner.account !== a.username) throw httpError(409, 'A DNS zone for that domain belongs to another account');
+        // The old domain's certificate cannot cover the new name: remove it first.
+        if (store.get('SELECT 1 FROM ssl_installed WHERE domain = ?', a.domain)) {
+          await require('./ssl').uninstall(store, a.username, a.domain);
+          changes.push(`removed the SSL certificate of ${a.domain}`);
+        }
         const old = domainsOf(store, a.username);
         // Remove the old files first, then write new ones (rolled back as a whole if the test fails).
         const before = webconf.accountChanges({ username: a.username }, old, a.php_version, { remove: true });
@@ -212,6 +225,14 @@ const ops = {
           throw e;
         }
         changes.push(`domain ${a.domain} → ${args.domain}`);
+        // DNS: a zone for the new domain (if none), and the old zone goes when the account owned it.
+        if (await dnsLib.available()) {
+          try {
+            if (!zoneOwner) await dnsLib.createZone(store, args.domain, a.username, a.ip || store.setting('shared_ip', primaryIp()));
+            if (store.get('SELECT 1 FROM dns_zones WHERE zone = ? AND account = ?', a.domain, a.username)) await dnsLib.deleteZone(store, a.domain);
+            changes.push('DNS zone updated');
+          } catch (e) { changes.push(`DNS was not updated: ${e.message}`); }
+        }
       }
       return { changes, account: publicAccount(store, row(store, a.username)) };
     },
@@ -300,6 +321,12 @@ const ops = {
       }
       await linux.removeUser(username);
       log.push('Removed system user and home directory');
+      for (const d of domainsOf(ctx.store, username)) require('../lib/certs').removeFiles(d.domain);
+      if (await dnsLib.available()) {
+        const zones = ctx.store.all('SELECT zone FROM dns_zones WHERE account = ?', username);
+        for (const z of zones) await dnsLib.deleteZone(ctx.store, z.zone).catch(() => {});
+        if (zones.length) log.push(`Removed ${zones.length} DNS zone(s)`);
+      }
       ctx.store.run('DELETE FROM accounts WHERE username = ?', username);
       await require('./databases').endPmaSessions(ctx.store, username).catch(() => {}); await require('./ftp').rebuild(ctx.store).catch(() => {});
       return { log };

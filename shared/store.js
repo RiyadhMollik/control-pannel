@@ -48,6 +48,27 @@ const MIGRATIONS = [
      name TEXT NOT NULL, clone_url TEXT, created INTEGER NOT NULL, PRIMARY KEY (account, path));
    CREATE TABLE backup_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, started INTEGER NOT NULL, finished INTEGER,
      ok INTEGER, accounts INTEGER, log TEXT);`,
+  // 4: Phase 3 — domains, DNS, SSL, .htaccess tools
+  `ALTER TABLE domains ADD COLUMN force_https INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE domains ADD COLUMN parent TEXT;
+   CREATE TABLE dns_zones (zone TEXT PRIMARY KEY, account TEXT REFERENCES accounts(username) ON DELETE SET NULL,
+     serial INTEGER NOT NULL, created INTEGER NOT NULL);
+   CREATE TABLE dns_records (id INTEGER PRIMARY KEY AUTOINCREMENT, zone TEXT NOT NULL REFERENCES dns_zones(zone) ON DELETE CASCADE,
+     name TEXT NOT NULL, ttl INTEGER NOT NULL, type TEXT NOT NULL, value TEXT NOT NULL);
+   CREATE INDEX dns_records_zone ON dns_records(zone);
+   CREATE TABLE redirects (id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL REFERENCES accounts(username) ON DELETE CASCADE,
+     domain TEXT NOT NULL, path TEXT NOT NULL, code INTEGER NOT NULL, target TEXT NOT NULL, www TEXT NOT NULL, wildcard INTEGER NOT NULL);
+   CREATE TABLE web_settings (account TEXT NOT NULL REFERENCES accounts(username) ON DELETE CASCADE, key TEXT NOT NULL,
+     value TEXT NOT NULL, PRIMARY KEY (account, key));
+   CREATE TABLE ssl_keys (id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL REFERENCES accounts(username) ON DELETE CASCADE,
+     label TEXT, type TEXT NOT NULL, pem TEXT NOT NULL, created INTEGER NOT NULL);
+   CREATE TABLE ssl_csrs (id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL REFERENCES accounts(username) ON DELETE CASCADE,
+     key_id INTEGER, names TEXT NOT NULL, pem TEXT NOT NULL, created INTEGER NOT NULL);
+   CREATE TABLE ssl_certs (id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL REFERENCES accounts(username) ON DELETE CASCADE,
+     pem TEXT NOT NULL, names TEXT NOT NULL, issuer TEXT, not_after INTEGER, self_signed INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
+   CREATE TABLE ssl_installed (domain TEXT PRIMARY KEY REFERENCES domains(domain) ON DELETE CASCADE, account TEXT NOT NULL,
+     source TEXT NOT NULL, names TEXT NOT NULL, issuer TEXT, not_after INTEGER, installed INTEGER NOT NULL);
+   CREATE TABLE autossl_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, started INTEGER NOT NULL, finished INTEGER, account TEXT, log TEXT);`,
 ];
 
 class Store {

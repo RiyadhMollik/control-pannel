@@ -5,7 +5,7 @@ RUN apt-get update -q && apt-get install -y -q --no-install-recommends systemd s
     && apt-get install -y -q --no-install-recommends \
        nginx apache2 libapache2-mod-fcgid php-fpm php-cli php-mysql php-curl php-gd php-mbstring php-xml php-zip php-intl php-bcmath php-imagick \
        mysql-server openssl xz-utils acl quota zip unzip tar gzip bzip2 rsync cron procps psmisc util-linux dnsutils \
-       pure-ftpd imagemagick git apache2-utils lftp \
+       pure-ftpd imagemagick git apache2-utils lftp bind9 bind9-utils certbot pebble \
     && echo 'phpmyadmin phpmyadmin/dbconfig-install boolean false' | debconf-set-selections \
     && echo 'phpmyadmin phpmyadmin/reconfigure-webserver multiselect' | debconf-set-selections \
     && apt-get install -y -q --no-install-recommends phpmyadmin \

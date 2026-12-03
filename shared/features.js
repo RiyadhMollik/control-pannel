@@ -57,7 +57,7 @@
     ['ssl_tls', 'SSL/TLS', 'security', 'lock', 3, 'certificate csr key'],
     ['ssl_status', 'SSL/TLS Status', 'security', 'lock-check', 3, 'autossl https'],
     ['hotlink', 'Hotlink Protection', 'security', 'link-off', 3, 'images bandwidth'],
-    ['leech', 'Leech Protection', 'security', 'leech', 3, 'password sharing'],
+    ['leech', 'Leech Protection', 'security', 'leech', 5, 'password sharing'],
     ['modsecurity', 'ModSecurity®', 'security', 'firewall', 5, 'waf owasp'],
     ['two_factor', 'Two-Factor Authentication', 'security', 'key-2fa', 5, '2fa totp authenticator'],
     ['api_tokens', 'Manage API Tokens', 'security', 'token', 5, 'api'],

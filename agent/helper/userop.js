@@ -114,6 +114,18 @@ function writePrivacyBlock(r, enabled, name) {
   if (ht.trim()) fs.writeFileSync(p.htaccess, ht, { mode: 0o644 }); else if (fs.existsSync(p.htaccess)) fs.rmSync(p.htaccess);
 }
 
+// ---------- managed .htaccess blocks (Redirects, Hotlink, Indexes, Error Pages, MIME Types) ----------
+const blockMarks = (tag) => {
+  if (!/^[a-z][a-z0-9-]{1,30}$/.test(tag)) fail(400, 'Invalid block');
+  return [`# BEGIN cp-${tag} (managed by the control panel)`, `# END cp-${tag}`];
+};
+function readBlock(file, tag) {
+  const [b, e] = blockMarks(tag);
+  const ht = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+  const i = ht.indexOf(b); const j = ht.indexOf(e);
+  return { ht, i, j, b, e, body: i >= 0 && j > i ? ht.slice(i + b.length + 1, j).replace(/\n$/, '') : null };
+}
+
 // ---------- Git ----------
 async function gitInfo(full) {
   const g = (args) => run('git', ['-C', full, ...args]);
@@ -370,6 +382,29 @@ const OPS = {
   },
 
   // ---------- Directory Privacy ----------
+  async htGet({ dir, tag }) {
+    const r = resolve(dir);
+    return { body: readBlock(path.join(r.full, '.htaccess'), tag).body };
+  },
+  async htSet({ dir, tag }) { // block body on stdin; empty removes the block
+    const r = resolve(dir, { mustExist: false });
+    if (!r.real) await OPS.mkdirp({ path: dir });
+    if (fs.lstatSync(r.full).isSymbolicLink() || !fs.statSync(r.full).isDirectory()) fail(400, `${r.rel} is not a folder`);
+    const body = (await readStdin(256 * 1024)).toString('utf8').replace(/\s+$/, '');
+    const file = path.join(r.full, '.htaccess');
+    if (fs.existsSync(file) && fs.lstatSync(file).isSymbolicLink()) fail(400, '.htaccess is a symbolic link');
+    let { ht, i, j, b, e } = readBlock(file, tag);
+    if (body.includes(e) || body.includes(b)) fail(400, 'Invalid block content');
+    if (i >= 0 && j > i) ht = ht.slice(0, i) + ht.slice(j + e.length).replace(/^\n/, '');
+    if (body) ht = `${b}\n${body}\n${e}\n${ht}`;
+    const tmp = path.join(r.full, `.htaccess.cp-${process.pid}`);
+    if (ht.trim()) {
+      fs.writeFileSync(tmp, ht, { mode: 0o644 });
+      if (fs.existsSync(file)) fs.chmodSync(tmp, fs.statSync(file).mode & 0o777);
+      fs.renameSync(tmp, file);
+    } else if (fs.existsSync(file)) fs.rmSync(file);
+    return { path: r.rel };
+  },
   async privacyGet({ path: p }) { const r = resolve(p); return { path: r.rel, ...readPrivacy(r) }; },
   async privacySet({ path: p, enabled, name }) { const r = resolve(p); writePrivacyBlock(r, enabled, name); return readPrivacy(r); },
   async privacyUser({ path: p, user, remove }) { // password on stdin

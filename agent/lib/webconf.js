@@ -65,6 +65,7 @@ function apacheVhost(acct, d) {
 }
 const nginxFile = (domain) => path.join(NGINX_DIR, `cp-${domain}.conf`);
 const apacheFile = (domain) => path.join(APACHE_DIR, `cp-${domain}.conf`);
+const redirectFile = (domain) => path.join(paths.etc, 'nginx', 'redirect-https', `${domain}.conf`);
 
 // ---------- transactional apply ----------
 // changes: [{ file, content }]  (content null = delete)
@@ -105,13 +106,19 @@ async function nginxWorkers() {
 }
 
 // Every config file for one account: one nginx + Apache vhost per web domain, and its PHP pool.
-function accountChanges(acct, domains, phpVer, { remove = false } = {}) {
+function accountChanges(acct, domains, phpVer, { remove = false, gone = [] } = {}) {
   const changes = []; const reload = new Set(['nginx', 'apache']);
+  // Domains just removed from the account: their files go too.
+  for (const g of gone) for (const file of [nginxFile(g), apacheFile(g), redirectFile(g)]) changes.push({ file, content: null });
   const web = domains.filter((d) => d.type !== 'alias');
   for (const d of web) {
-    const withAliases = { ...d, aliases: domains.filter((x) => x.type === 'alias' && x.docroot === d.docroot && d.type === 'main').map((x) => x.domain) };
+    const withAliases = { ...d, aliases: domains.filter((x) => x.type === 'alias' && d.type === 'main').map((x) => x.domain) };
     changes.push({ file: nginxFile(d.domain), content: remove ? null : nginxVhost(acct, withAliases) });
     changes.push({ file: apacheFile(d.domain), content: remove ? null : apacheVhost(acct, withAliases) });
+  }
+  for (const d of web) {
+    const on = !remove && !acct.suspended && d.ssl && d.force_https;
+    changes.push({ file: redirectFile(d.domain), content: on ? 'return 301 https://$host$request_uri;\n' : null });
   }
   for (const d of domains.filter((x) => x.type === 'alias')) {
     // aliases are served by the main vhost; make sure no stale standalone files remain

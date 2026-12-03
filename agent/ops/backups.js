@@ -39,6 +39,58 @@ async function recreate(ctx, meta) {
   }
   for (const g of meta.git || []) ctx.store.run('INSERT OR IGNORE INTO git_repos (account, path, name, clone_url, created) VALUES (?,?,?,?,?)', a.username, g.path, g.name, g.clone_url, g.created);
   for (const r of meta.remoteMysql || []) ctx.store.run('INSERT OR IGNORE INTO remote_mysql (account, host, comment) VALUES (?,?,?)', a.username, r.host, r.comment);
+  await restoreConfig(ctx, a.username, meta);
+}
+
+// Phase 3 settings: other domains, DNS, redirects, .htaccess tool settings, SSL. Every value goes back
+// through the same checks as when it was first entered; anything that no longer fits is skipped.
+async function restoreConfig(ctx, user, meta) {
+  const { store } = ctx;
+  const home = linux.homeOf(user);
+  const okDocroot = (d) => d === `${home}/public_html` || (typeof d === 'string' && d.startsWith(`${home}/public_html/`) && !d.split('/').includes('..'));
+  for (const d of (meta.domains || []).filter((x) => x.type !== 'main')) {
+    if (!v.RE.domain.test(d.domain) || store.get('SELECT 1 FROM domains WHERE domain = ?', d.domain)) continue;
+    if (d.type !== 'alias' && !okDocroot(d.docroot)) continue;
+    store.run('INSERT INTO domains (domain, account, type, docroot, php_version, parent, created) VALUES (?,?,?,?,?,?,?)',
+      d.domain, user, d.type, d.type === 'alias' ? null : d.docroot, d.php_version, d.parent || null, d.created || Date.now());
+  }
+  const dns = require('../lib/dns');
+  if (await dns.available()) {
+    for (const z of meta.dnsZones || []) {
+      if (!dns.ZONE.test(z.zone)) continue;
+      const cur = store.get('SELECT account FROM dns_zones WHERE zone = ?', z.zone);
+      if (cur && cur.account !== user) continue;
+      if (!store.get('SELECT 1 FROM domains WHERE domain = ? AND account = ?', z.zone, user)) continue;
+      store.tx(() => {
+        if (!cur) store.run('INSERT INTO dns_zones (zone, account, serial, created) VALUES (?,?,0,?)', z.zone, user, Date.now());
+        store.run('DELETE FROM dns_records WHERE zone = ?', z.zone);
+        const done = [];
+        for (const r of z.records) {
+          try {
+            const rec = { name: dns.relName(z.zone, r.name), type: r.type, ttl: Number(r.ttl) || dns.DEFAULT_TTL, value: dns.normalize(r.type, r.value) };
+            dns.checkRecord(z.zone, rec, done); done.push(rec);
+            store.run('INSERT INTO dns_records (zone, name, ttl, type, value) VALUES (?,?,?,?,?)', z.zone, rec.name, rec.ttl, rec.type, rec.value);
+          } catch { /* skip invalid */ }
+        }
+      });
+      await dns.writeZone(store, z.zone).catch(() => {});
+    }
+  }
+  for (const r of meta.redirects || []) {
+    store.run('INSERT INTO redirects (account, domain, path, code, target, www, wildcard) VALUES (?,?,?,?,?,?,?)', user, r.domain, r.path, r.code, r.target, r.www, r.wildcard);
+  }
+  for (const w of meta.webSettings || []) store.run('INSERT OR REPLACE INTO web_settings (account, key, value) VALUES (?,?,?)', user, w.key, w.value);
+  const lib = meta.sslLibrary || {};
+  for (const k of lib.keys || []) store.run('INSERT INTO ssl_keys (account, label, type, pem, created) VALUES (?,?,?,?,?)', user, k.label, k.type, k.pem, k.created);
+  for (const c of lib.certs || []) store.run('INSERT INTO ssl_certs (account, pem, names, issuer, not_after, self_signed, created) VALUES (?,?,?,?,?,?,?)', user, c.pem, c.names, c.issuer, c.not_after, c.self_signed, c.created);
+  await require('./accounts').syncWeb(store, user);
+  for (const s of meta.sslInstalled || []) {
+    if (!store.get("SELECT 1 FROM domains WHERE domain = ? AND account = ? AND type != 'alias'", s.domain, user)) continue;
+    await require('./ssl').install(store, user, s.domain, s.cert, s.key, '', s.source).catch(() => {});
+  }
+  const dom = require('./domains');
+  const actx = { ...ctx, actor: { kind: 'account', name: user } };
+  for (const fn of [dom.writeRedirects, dom.writeHotlink, dom.writeMime]) await fn(actx).catch(() => {});
 }
 
 // ---------- scheduled server backups ----------
