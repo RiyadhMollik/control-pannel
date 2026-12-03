@@ -110,6 +110,8 @@ function handler(panel) {
     const p = url.pathname;
     try {
       if (p.startsWith('/3rdparty/phpMyAdmin/') || p === '/3rdparty/phpMyAdmin') return await pmaProxy(panel, req, res, p);
+      if (panel === 'cpanel' && p === '/webmail/open') return await webmailOpen(req, res, url);
+      if (panel === 'cpanel' && p.startsWith('/3rdparty/roundcube/')) return await webmailProxy(req, res, url);
       if (p.startsWith('/api/')) return await api(panel, req, res, p, url);
       if (p === '/sso' && panel === 'cpanel') return await sso(req, res, url);
       if (p === '/' || p === '/index.html') return serveFile(res, path.join(UI, PANELS[panel].page));
@@ -151,6 +153,7 @@ async function api(panel, req, res, p, url) {
   if (req.method !== 'GET' && req.headers['x-csrf-token'] !== s.csrf) return send(res, 403, { error: 'Invalid security token. Reload the page.' });
   if (p === '/api/logout' && req.method === 'POST') {
     if (s.pma) call('mysql.pmaEnd', { user: s.pma.user }, s.actor).catch(() => {});
+    if (s.webmail) call('webmail.end', { token: s.webmail.token }, s.actor).catch(() => {});
     sessions.delete(s.token); setCookie(res, panel, '', 0); return send(res, 200, { ok: true });
   }
 
@@ -248,6 +251,72 @@ async function pmaProxy(panel, req, res, p) {
   });
 }
 
+// ---------- Webmail (Roundcube on 127.0.0.1:2091) ----------
+const RC = { host: '127.0.0.1', port: Number(process.env.CP_RC_PORT || 2091) };
+// Forwards a request to an internal service. Client headers that only the panel may set are dropped,
+// and so are the panel's own cookies, so the internal application never sees a panel session.
+function forward(upstream, req, res, extra, unavailable) {
+  const headers = { ...req.headers };
+  for (const h of Object.keys(headers)) if (/^x-cp-|^x-forwarded-|^forwarded$|^connection$|^upgrade$/i.test(h)) delete headers[h];
+  const ours = new Set(Object.values(PANELS).map((x) => x.cookie));
+  const jar = (req.headers.cookie || '').split(';').map((c) => c.trim()).filter((c) => c && !ours.has(c.split('=')[0]));
+  if (jar.length) headers.cookie = jar.join('; '); else delete headers.cookie;
+  Object.assign(headers, extra);
+  if (!DEV) headers['x-cp-https'] = 'on';
+  for (const h of ['Content-Security-Policy', 'X-Frame-Options']) res.removeHeader(h);
+  return new Promise((resolve) => {
+    const up = http.request({ ...upstream, method: req.method, path: req.url, headers }, (r) => {
+      const out = { ...r.headers };
+      delete out.connection; delete out['keep-alive']; delete out['transfer-encoding'];
+      res.writeHead(r.statusCode, out);
+      r.pipe(res);
+      r.on('end', resolve);
+    });
+    up.on('error', () => { if (!res.headersSent) send(res, 502, unavailable); resolve(); });
+    req.pipe(up);
+    res.on('close', () => up.destroy());
+  });
+}
+function sameOrigin(req) {
+  if (req.method === 'GET' || req.method === 'HEAD') return true;
+  const origin = req.headers.origin;
+  return !origin || new URL(origin).host === req.headers.host;
+}
+// cPanel "Check Email": a short-lived Dovecot sign-in for one mailbox of this account.
+async function webmailOpen(req, res, url) {
+  const s = await getSession(req, 'cpanel');
+  if (!s) { res.writeHead(302, { Location: '/', 'Cache-Control': 'no-store' }); return res.end(); }
+  const address = String(url.searchParams.get('address') || '').toLowerCase();
+  if (s.webmail) call('webmail.end', { token: s.webmail.token }, s.actor).catch(() => {});
+  s.webmail = null;
+  s.webmail = await call('webmail.session', { address }, { ...s.actor, panel: 'cpanel', ip: clientIp(req) });
+  res.writeHead(302, { Location: '/3rdparty/roundcube/', 'Cache-Control': 'no-store' });
+  return res.end();
+}
+async function webmailProxy(req, res, url) {
+  const s = await getSession(req, 'cpanel');
+  if (!s || !s.webmail || s.webmail.expires < Date.now()) { res.writeHead(302, { Location: '/#/email_accounts', 'Cache-Control': 'no-store' }); return res.end(); }
+  if (!sameOrigin(req)) return send(res, 403, 'Cross-origin request refused');
+  if (url.searchParams.get('_task') === 'logout') {
+    call('webmail.end', { token: s.webmail.token }, s.actor).catch(() => {});
+    s.webmail = null;
+    res.writeHead(302, { Location: '/#/email_accounts', 'Cache-Control': 'no-store' }); return res.end();
+  }
+  const auth = Buffer.from(`${s.webmail.address}:${s.webmail.token}`).toString('base64');
+  return forward(RC, req, res, { 'x-cp-webmail-auth': auth }, 'Webmail is not available on this server.');
+}
+// Port 2096: Roundcube's own login page, for mailbox owners signing in with their email password.
+function webmailHandler() {
+  return async (req, res) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'same-origin');
+    const p = new URL(req.url, 'http://x').pathname;
+    if (!p.startsWith('/3rdparty/roundcube/')) { res.writeHead(302, { Location: '/3rdparty/roundcube/' }); return res.end(); }
+    if (!sameOrigin(req)) return send(res, 403, 'Cross-origin request refused');
+    return forward(RC, req, res, {}, 'Webmail is not available on this server.');
+  };
+}
+
 // WHM "Log in to cPanel": one-time token -> cPanel session.
 async function sso(req, res, url) {
   const token = url.searchParams.get('token') || '';
@@ -277,6 +346,13 @@ function start() {
     server.headersTimeout = 30000;
     server.listen(cfg.port, BIND, () => console.log(`[cp-web] ${panel.toUpperCase()} on ${DEV ? 'http' : 'https'}://${BIND}:${cfg.port}`));
   }
+  const wport = Number(process.env.CP_WEBMAIL_PORT || 2096);
+  const w = DEV ? http.createServer(webmailHandler()) : https.createServer({
+    key: fs.readFileSync(path.join(SSL_DIR, 'panel.key')), cert: fs.readFileSync(path.join(SSL_DIR, 'panel.crt')), minVersion: 'TLSv1.2',
+  }, webmailHandler());
+  w.headersTimeout = 30000;
+  w.on('error', (e) => console.error(`[cp-web] webmail port ${wport}: ${e.message}`));
+  w.listen(wport, BIND, () => console.log(`[cp-web] Webmail on ${DEV ? 'http' : 'https'}://${BIND}:${wport}`));
 }
 
 if (require.main === module) start();

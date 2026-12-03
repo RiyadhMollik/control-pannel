@@ -88,6 +88,46 @@ async function restoreConfig(ctx, user, meta) {
     if (!store.get("SELECT 1 FROM domains WHERE domain = ? AND account = ? AND type != 'alias'", s.domain, user)) continue;
     await require('./ssl').install(store, user, s.domain, s.cert, s.key, '', s.source).catch(() => {});
   }
+  // Email: mailbox passwords stay hashed; the mail itself came back with the home directory.
+  const em = meta.email || {};
+  const mine = (d) => !!store.get('SELECT 1 FROM domains WHERE domain = ? AND account = ?', d, user);
+  const addrOk = (x) => typeof x === 'string' && v.RE.email.test(x);
+  for (const m of em.domains || []) if (mine(m.domain) && ['local', 'remote', 'auto'].includes(m.routing) && ['fail', 'blackhole', 'forward'].includes(m.default_action)) {
+    store.run('INSERT OR REPLACE INTO mail_domains (domain, routing, default_action, default_target) VALUES (?,?,?,?)', m.domain, m.routing, m.default_action, addrOk(m.default_target) ? m.default_target : null);
+  }
+  for (const b of em.accounts || []) {
+    if (!addrOk(b.address) || !mine(b.domain) || b.address !== `${b.local}@${b.domain}` || !/^\{SHA512-CRYPT\}\$6\$[./A-Za-z0-9$]+$/.test(b.password_hash)) continue;
+    if (store.get('SELECT 1 FROM email_accounts WHERE address = ?', b.address)) continue;
+    store.run('INSERT INTO email_accounts (address, account, domain, local, password_hash, quota_mb, suspend_login, suspend_incoming, suspend_outgoing, created) VALUES (?,?,?,?,?,?,?,?,?,?)',
+      b.address, user, b.domain, b.local, b.password_hash, Number.isInteger(b.quota_mb) ? b.quota_mb : null, b.suspend_login ? 1 : 0, b.suspend_incoming ? 1 : 0, b.suspend_outgoing ? 1 : 0, b.created || Date.now());
+  }
+  for (const f of em.forwarders || []) {
+    if (!mine(f.domain) || /[\r\n]/.test(`${f.source}${f.dest}`)) continue;
+    // The source must be an address at the forwarder's own domain, so a backup cannot take over another domain's mail.
+    const fine = f.kind === 'domain' ? f.source === `@${f.domain}` && typeof f.dest === 'string' && v.RE.domain.test(f.dest.slice(1)) && f.dest[0] === '@'
+      : ['address', 'fail', 'blackhole'].includes(f.kind) && addrOk(f.source) && f.source.endsWith(`@${f.domain}`) && (f.kind !== 'address' || addrOk(f.dest));
+    if (!fine) continue;
+    store.run('INSERT INTO email_forwarders (account, domain, source, kind, dest, created) VALUES (?,?,?,?,?,?)', user, f.domain, f.source, f.kind, f.dest, f.created || Date.now());
+  }
+  for (const r of em.autoresponders || []) {
+    if (!store.get('SELECT 1 FROM email_accounts WHERE address = ? AND account = ?', r.address, user)) continue;
+    store.run('INSERT OR REPLACE INTO autoresponders (address, account, from_name, subject, body, html, interval_hours, start, stop, created) VALUES (?,?,?,?,?,?,?,?,?,?)',
+      r.address, user, r.from_name, r.subject, r.body, r.html ? 1 : 0, r.interval_hours, r.start, r.stop, r.created || Date.now());
+  }
+  for (const f of em.filters || []) {
+    if (f.scope !== '*' && !store.get('SELECT 1 FROM email_accounts WHERE address = ? AND account = ?', f.scope, user)) continue;
+    store.run('INSERT INTO mail_filters (account, scope, name, match, rules, actions, enabled, position, created) VALUES (?,?,?,?,?,?,?,?,?)',
+      user, f.scope, f.name, f.match, f.rules, f.actions, f.enabled, f.position, f.created || Date.now());
+  }
+  const mailLib = require('../lib/mail');
+  if (mailLib.available()) {
+    for (const k of em.dkim || []) if (mine(k.domain)) mailLib.restoreDkimKey(k.domain, k.key);
+    await mailLib.rebuild(store).catch(() => {});
+    await mailLib.writeAllSieve(store, user).catch(() => {});
+    // Zones restored above may hold an older public key; publish the key in use now (no-op if they match).
+    for (const { domain } of store.all('SELECT domain FROM domains WHERE account = ?', user)) await mailLib.publishDkim(store, domain).catch(() => {});
+  }
+
   const dom = require('./domains');
   const actx = { ...ctx, actor: { kind: 'account', name: user } };
   for (const fn of [dom.writeRedirects, dom.writeHotlink, dom.writeMime]) await fn(actx).catch(() => {});
