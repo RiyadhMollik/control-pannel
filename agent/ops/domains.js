@@ -5,6 +5,7 @@
 const path = require('path');
 const v = require('../../shared/validate');
 const dns = require('../lib/dns');
+const mailLib = require('../lib/mail');
 const linux = require('../lib/linux');
 const { runAs } = require('../lib/runas');
 
@@ -174,6 +175,7 @@ const ops = {
         } catch (e) { notes.push(`DNS was not updated: ${e.message}`); }
       }
       await writeRedirects(ctx).catch(() => {});
+      if (mailLib.available()) await mailLib.rebuild(ctx.store).catch((e) => notes.push(`Email was not set up: ${e.message}`));
       return { ...view(ctx, mine(ctx, domain)), notes };
     },
   },
@@ -212,6 +214,9 @@ const ops = {
       if (d.type === 'main') throw ctx.httpError(400, 'The main domain cannot be removed. Ask your host to change it.');
       const subs = ctx.store.all('SELECT domain FROM domains WHERE parent = ? AND account = ?', domain, ctx.actor.name);
       if (subs.length) throw ctx.httpError(409, `Remove its subdomains first: ${subs.map((s) => s.domain).join(', ')}`);
+      const boxes = ctx.store.get('SELECT COUNT(*) n FROM email_accounts WHERE domain = ?', domain).n;
+      if (boxes) throw ctx.httpError(409, `${domain} has ${boxes} email account(s). Delete them first (Email Accounts).`);
+      ctx.store.run('DELETE FROM email_forwarders WHERE domain = ?', domain);
       ctx.store.run('DELETE FROM redirects WHERE account = ? AND domain = ?', ctx.actor.name, domain);
       ctx.store.run('DELETE FROM domains WHERE domain = ?', domain);
       try { await sync(ctx, [domain]); } catch (e) {
@@ -231,6 +236,7 @@ const ops = {
         } else if (ctx.store.get('SELECT 1 FROM dns_zones WHERE zone = ? AND account = ?', domain, ctx.actor.name)) await dns.deleteZone(ctx.store, domain).catch(() => {});
       }
       await writeRedirects(ctx).catch(() => {});
+      if (mailLib.available()) { await mailLib.rebuild(ctx.store).catch(() => {}); mailLib.removeDomain(domain); }
     },
   },
 

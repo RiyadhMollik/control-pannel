@@ -69,6 +69,23 @@ const MIGRATIONS = [
    CREATE TABLE ssl_installed (domain TEXT PRIMARY KEY REFERENCES domains(domain) ON DELETE CASCADE, account TEXT NOT NULL,
      source TEXT NOT NULL, names TEXT NOT NULL, issuer TEXT, not_after INTEGER, installed INTEGER NOT NULL);
    CREATE TABLE autossl_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, started INTEGER NOT NULL, finished INTEGER, account TEXT, log TEXT);`,
+  // 5: Phase 4 — email
+  `CREATE TABLE mail_domains (domain TEXT PRIMARY KEY REFERENCES domains(domain) ON DELETE CASCADE, routing TEXT NOT NULL DEFAULT 'local',
+     default_action TEXT NOT NULL DEFAULT 'fail', default_target TEXT);
+   CREATE TABLE email_accounts (address TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES accounts(username) ON DELETE CASCADE,
+     domain TEXT NOT NULL REFERENCES domains(domain) ON DELETE CASCADE, local TEXT NOT NULL, password_hash TEXT NOT NULL, quota_mb INTEGER,
+     suspend_login INTEGER NOT NULL DEFAULT 0, suspend_incoming INTEGER NOT NULL DEFAULT 0, suspend_outgoing INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
+   CREATE INDEX email_accounts_account ON email_accounts(account);
+   CREATE TABLE email_forwarders (id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL REFERENCES accounts(username) ON DELETE CASCADE,
+     domain TEXT NOT NULL REFERENCES domains(domain) ON DELETE CASCADE, source TEXT NOT NULL, kind TEXT NOT NULL, dest TEXT NOT NULL, created INTEGER NOT NULL);
+   CREATE TABLE autoresponders (address TEXT PRIMARY KEY REFERENCES email_accounts(address) ON DELETE CASCADE, account TEXT NOT NULL,
+     from_name TEXT, subject TEXT NOT NULL, body TEXT NOT NULL, html INTEGER NOT NULL DEFAULT 0, interval_hours INTEGER NOT NULL DEFAULT 8,
+     start INTEGER, stop INTEGER, created INTEGER NOT NULL);
+   CREATE TABLE mail_filters (id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL REFERENCES accounts(username) ON DELETE CASCADE,
+     scope TEXT NOT NULL, name TEXT NOT NULL, match TEXT NOT NULL DEFAULT 'all', rules TEXT NOT NULL, actions TEXT NOT NULL,
+     enabled INTEGER NOT NULL DEFAULT 1, position INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
+   CREATE TABLE webmail_sessions (token TEXT PRIMARY KEY, address TEXT NOT NULL REFERENCES email_accounts(address) ON DELETE CASCADE,
+     account TEXT NOT NULL, expires INTEGER NOT NULL);`,
 ];
 
 class Store {

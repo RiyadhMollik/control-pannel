@@ -70,7 +70,7 @@ The ports are only reachable from this machine:
 | 1 | Packages, Feature Manager, accounts (create, modify, password, quota, suspend, terminate), resellers, log in to cPanel, Basic Setup, Branding, brute-force and password-strength settings, services, processes, audit log, cPanel preferences | built |
 | 2 | File Manager (editor, upload/download, archives, permissions, trash), Images, Directory Privacy, Disk Usage, FTP accounts and connections (Pure-FTPd), Backup and Backup Wizard, WHM Backup Configuration and Restoration, Git with .cpanel.yml deploys, MySQL Databases, Database Wizard, Remote MySQL, phpMyAdmin single sign-on, WHM MySQL Overview and Processes | built |
 | 3 | Domains (addon, sub, alias), Redirects, Zone Editor, Site Publisher, Hotlink Protection, Indexes, Error Pages, MIME Types, SSL/TLS (keys, CSRs, certificates, install), SSL/TLS Status and AutoSSL (certbot), WHM DNS Zone Manager, Add/Delete Zone, Zone Templates, Nameserver Selection, Manage AutoSSL, Manage SSL Hosts | built |
-| 4 | Email (Postfix, Dovecot, DKIM, spam filtering, Roundcube) | planned |
+| 4 | Email (Postfix, Dovecot, DKIM, spam filtering, Roundcube) | built |
 | 5 | Metrics, Leech Protection, SSH keys, IP blocker, two-factor, API tokens, ModSecurity, ClamAV, firewall | planned |
 | 6 | MultiPHP, Site Software, Node.js and Python apps, Terminal, Cron, Track DNS, User Manager, Tweak Settings | planned |
 
@@ -91,6 +91,14 @@ Tools from later phases appear in menus marked as not yet available.
 - `.htaccess` tools write marked blocks as the account, generated only from validated values; a symlinked `.htaccess` is refused.
 - Private keys of installed certificates are root-only (`/etc/cp/ssl/domains/<domain>/key.pem`, 0600). Keys are checked against the certificate before install.
 - Force HTTPS keeps `/.well-known/acme-challenge/` on plain HTTP so renewals still work.
+
+### How Phase 4 stays safe
+- Mailboxes are virtual users (Dovecot passwd-file, SHA512-crypt hashes). Mail is stored in `~/mail/<domain>/<user>` and owned by the account, so accounts cannot read each other's mail.
+- Postfix accepts mail only for local domains (no open relay). Sending requires authentication with TLS (587 STARTTLS, 465 implicit TLS), and the sender address must belong to the signed-in mailbox.
+- A policy service in the agent enforces each package's hourly sending limit and per-mailbox send suspensions.
+- Filters and autoresponders are compiled to Sieve with every value escaped, then checked with `sievec` as the account. Folder names are validated.
+- Webmail single sign-on uses two-hour tokens accepted only from 127.0.0.1. The panel strips client `X-CP-*` headers before proxying, so the token header cannot be forged; port 2096 shows Roundcube's normal login.
+- DKIM keys are per domain (2048-bit RSA) and are included in account backups, so DNS records hosted elsewhere stay valid after a restore.
 
 ## Agent CLI (root)
 

@@ -33,6 +33,12 @@ if [ "${CP_SKIP_APT:-}" != 1 ]; then
     mysql-server \
     openssl ca-certificates curl xz-utils acl quota zip unzip tar gzip bzip2 rsync cron procps psmisc util-linux \
     pure-ftpd imagemagick git apache2-utils bind9 bind9-utils certbot
+  # Email: Postfix, Dovecot, OpenDKIM, SpamAssassin, Roundcube.
+  echo "postfix postfix/main_mailer_type select Internet Site" | debconf-set-selections
+  echo "postfix postfix/mailname string $(hostname -f 2>/dev/null || hostname)" | debconf-set-selections
+  echo 'roundcube-core roundcube/dbconfig-install boolean false' | debconf-set-selections
+  apt-get install -y -q --no-install-recommends postfix dovecot-imapd dovecot-pop3d dovecot-lmtpd dovecot-sieve dovecot-managesieved \
+    opendkim opendkim-tools spamassassin spamd spamc spamass-milter roundcube-core roundcube-sqlite3 roundcube-plugins php-sqlite3 dnsutils
   # phpMyAdmin without its own web-server or database setup: the panel serves it and signs users in.
   echo 'phpmyadmin phpmyadmin/dbconfig-install boolean false' | debconf-set-selections
   echo 'phpmyadmin phpmyadmin/reconfigure-webserver multiselect' | debconf-set-selections
@@ -190,6 +196,79 @@ if [ -d /usr/share/phpmyadmin ]; then
   sed "s/@PHPV@/$PV/g" "$SRC/templates/phpmyadmin-nginx.conf" > /etc/nginx/conf.d/cp-pma.conf
 fi
 
+# ---------------------------------------------------------------- Email
+# Mailboxes are Dovecot virtual users stored in each account's home. The panel writes the maps in
+# /etc/postfix/cp, /etc/dovecot/cp and /etc/opendkim/cp; this section only sets up the services.
+if [ -x /usr/sbin/postfix ] && [ -x /usr/sbin/dovecot ]; then
+  say "Configuring email (Postfix, Dovecot, OpenDKIM, SpamAssassin, Roundcube)"
+  # Mail services use the panel's certificate until AutoSSL gives the server a trusted one.
+  install -m 0644 /etc/cp/ssl/panel.crt /etc/cp/ssl/mail.crt
+  install -m 0600 /etc/cp/ssl/panel.key /etc/cp/ssl/mail.key
+  install -d -m 0755 /etc/postfix/cp
+  for m in vdomains vmailbox valiases recipient_access sender_login; do [ -f "/etc/postfix/cp/$m" ] || : > "/etc/postfix/cp/$m"; postmap "hash:/etc/postfix/cp/$m"; done
+  grep -q '^cp-blackhole:' /etc/aliases || echo 'cp-blackhole: /dev/null' >> /etc/aliases
+  newaliases
+  FQDN=$(hostname -f 2>/dev/null || hostname)
+  postconf -e "myhostname=$FQDN" 'mydestination=localhost' 'inet_interfaces=all' 'inet_protocols=all' \
+    'virtual_mailbox_domains=hash:/etc/postfix/cp/vdomains' 'virtual_mailbox_maps=hash:/etc/postfix/cp/vmailbox' \
+    'virtual_alias_maps=hash:/etc/postfix/cp/valiases' 'virtual_transport=lmtp:unix:private/dovecot-lmtp' \
+    'smtpd_sasl_type=dovecot' 'smtpd_sasl_path=private/auth' 'smtpd_sasl_auth_enable=no' \
+    'smtpd_sender_login_maps=hash:/etc/postfix/cp/sender_login' \
+    'smtpd_relay_restrictions=permit_mynetworks,permit_sasl_authenticated,defer_unauth_destination' \
+    'smtpd_recipient_restrictions=check_recipient_access hash:/etc/postfix/cp/recipient_access,permit_mynetworks,permit_sasl_authenticated,reject_unauth_destination' \
+    'smtpd_end_of_data_restrictions=check_policy_service inet:127.0.0.1:10031' \
+    'smtpd_milters=inet:127.0.0.1:8891,unix:/spamass/spamass.sock' 'non_smtpd_milters=inet:127.0.0.1:8891' 'milter_default_action=accept' \
+    'smtpd_tls_cert_file=/etc/cp/ssl/mail.crt' 'smtpd_tls_key_file=/etc/cp/ssl/mail.key' 'smtpd_tls_security_level=may' \
+    'smtp_tls_security_level=may' 'smtpd_tls_auth_only=yes' 'maillog_file=/var/log/cp-mail.log' \
+    'message_size_limit=52428800' 'mailbox_size_limit=0' 'recipient_delimiter=+' 'disable_vrfy_command=yes' 'smtpd_helo_required=yes'
+  for svc in submission submissions; do
+    postconf -M "$svc/inet=$svc inet n - y - - smtpd"
+    postconf -P "$svc/inet/syslog_name=postfix/$svc" "$svc/inet/smtpd_sasl_auth_enable=yes" \
+      "$svc/inet/smtpd_client_restrictions=permit_sasl_authenticated,reject" \
+      "$svc/inet/smtpd_sender_restrictions=reject_authenticated_sender_login_mismatch" \
+      "$svc/inet/smtpd_recipient_restrictions=permit_sasl_authenticated,reject"
+  done
+  postconf -P 'submission/inet/smtpd_tls_security_level=encrypt' 'submissions/inet/smtpd_tls_wrappermode=yes'
+  touch /var/log/cp-mail.log && chmod 0640 /var/log/cp-mail.log
+
+  install -d -o root -g dovecot -m 0750 /etc/dovecot/cp
+  for f in passwd sso; do [ -f "/etc/dovecot/cp/$f" ] || install -o root -g dovecot -m 0640 /dev/null "/etc/dovecot/cp/$f"; done
+  sed -i 's/^!include auth-system.conf.ext/#!include auth-system.conf.ext/' /etc/dovecot/conf.d/10-auth.conf
+  cp "$SRC/templates/dovecot-cp.conf" /etc/dovecot/conf.d/99-cp.conf
+  doveconf -n >/dev/null
+
+  install -d -o root -g opendkim -m 0750 /etc/opendkim/cp /etc/opendkim/cp/keys
+  cp "$SRC/templates/opendkim.conf" /etc/opendkim.conf
+  [ -f /etc/default/opendkim ] && sed -i 's|^SOCKET=.*|SOCKET=inet:8891@127.0.0.1|' /etc/default/opendkim
+  [ -x /lib/opendkim/opendkim.service.generate ] && /lib/opendkim/opendkim.service.generate >/dev/null 2>&1 || true
+  for f in KeyTable SigningTable; do [ -f "/etc/opendkim/cp/$f" ] || install -o root -g opendkim -m 0640 /dev/null "/etc/opendkim/cp/$f"; done
+  printf '127.0.0.1\n::1\nlocalhost\n' > /etc/opendkim/cp/TrustedHosts
+
+  [ -f /etc/default/spamass-milter ] && sed -i 's|^#\?OPTIONS=.*|OPTIONS="-u spamass-milter -i 127.0.0.1 -m"|' /etc/default/spamass-milter
+  id spamass-milter >/dev/null 2>&1 && adduser postfix spamass-milter >/dev/null 2>&1 || true
+
+  if [ -d /var/lib/roundcube/public_html ]; then
+    id cp-roundcube >/dev/null 2>&1 || useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin cp-roundcube
+    install -d -o cp-roundcube -g cp-roundcube -m 0700 /var/lib/cp-roundcube /var/lib/cp-roundcube/temp /var/lib/cp-roundcube/logs
+    [ -s /var/lib/cp-roundcube/des_key ] || { head -c 18 /dev/urandom | base64 | tr -d '\n=' > /var/lib/cp-roundcube/des_key; }
+    chown cp-roundcube:cp-roundcube /var/lib/cp-roundcube/des_key; chmod 0600 /var/lib/cp-roundcube/des_key
+    install -o root -g cp-roundcube -m 0640 "$SRC/templates/roundcube-config.php" /etc/roundcube/config.inc.php
+    install -d -m 0755 /usr/share/cp/roundcube-plugins
+    rm -rf /usr/share/cp/roundcube-plugins/cp_autologin
+    cp -r "$SRC/templates/roundcube/cp_autologin" /usr/share/cp/roundcube-plugins/cp_autologin
+    ln -sfn /usr/share/cp/roundcube-plugins/cp_autologin /var/lib/roundcube/plugins/cp_autologin
+    install -d -m 0755 /usr/share/cp/rc-root/3rdparty
+    ln -sfn /var/lib/roundcube/public_html /usr/share/cp/rc-root/3rdparty/roundcube
+    if [ ! -s /var/lib/cp-roundcube/roundcube.db ]; then
+      runuser -u cp-roundcube -- php -r '$d = new PDO("sqlite:/var/lib/cp-roundcube/roundcube.db"); $d->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION); $d->exec(file_get_contents("/usr/share/roundcube/SQL/sqlite.initial.sql"));'
+      chmod 0600 /var/lib/cp-roundcube/roundcube.db
+    fi
+    PV=$(ls /etc/php | sort -V | tail -1)
+    cp "$SRC/templates/roundcube-fpm.conf" "/etc/php/$PV/fpm/pool.d/cp-roundcube.conf"
+    cp "$SRC/templates/roundcube-nginx.conf" /etc/nginx/conf.d/cp-roundcube.conf
+  fi
+fi
+
 # ---------------------------------------------------------------- systemd units
 say "Installing services"
 cat > /etc/systemd/system/cpd.service <<EOF
@@ -254,6 +333,10 @@ for u in $(systemctl list-unit-files --no-legend 'php*-fpm.service' | awk '{prin
 systemctl restart mysql
 systemctl list-unit-files pure-ftpd.service >/dev/null 2>&1 && { systemctl enable -q pure-ftpd; systemctl restart pure-ftpd; }
 systemctl list-unit-files named.service >/dev/null 2>&1 && { systemctl enable -q named; systemctl restart named; }
+for svc in opendkim spamd spamass-milter dovecot postfix; do
+  systemctl list-unit-files "$svc.service" >/dev/null 2>&1 && { systemctl enable -q "$svc" 2>/dev/null; systemctl restart "$svc"; }
+done
+systemctl list-unit-files spamassassin-maintenance.timer >/dev/null 2>&1 && systemctl enable -q --now spamassassin-maintenance.timer
 nginx -t -q && systemctl restart nginx
 apache2ctl configtest 2>/dev/null && systemctl restart apache2
 systemctl enable -q cpd cp-web
@@ -279,7 +362,7 @@ fi
 
 # ---------------------------------------------------------------- firewall
 if command -v ufw >/dev/null && ufw status | grep -q 'Status: active'; then
-  for p in 21 80 443 2083 2087; do ufw allow "$p/tcp" >/dev/null; done
+  for p in 21 25 80 110 143 443 465 587 993 995 2083 2087 2096; do ufw allow "$p/tcp" >/dev/null; done
   ufw allow 53 >/dev/null
   ufw allow 30000:30100/tcp >/dev/null
 fi

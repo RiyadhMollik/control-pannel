@@ -86,6 +86,11 @@ input[type=checkbox], input[type=radio] { accent-color: var(--link); width: 15px
 .btn.link:hover { text-decoration: underline; }
 .btn.link.danger-text { color: var(--err); }
 .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 18px; }
+.btn-row .spacer { flex: 1; }
+.btn-row input[type=search], .btn-row select { width: auto; }
+.kv-row { padding: 10px 0; border-bottom: 1px solid var(--border); }
+.kv-row:last-of-type { border-bottom: 0; }
+.kv-row pre.log { margin: 6px 0; white-space: pre-wrap; word-break: break-all; }
 
 /* ---------- panels, tables, alerts ---------- */
 .panel { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); margin-bottom: 18px; }

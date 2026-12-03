@@ -5,6 +5,7 @@ const linux = require('../lib/linux');
 const webconf = require('../lib/webconf');
 const mysql = require('../lib/mysql');
 const dnsLib = require('../lib/dns');
+const mailLib = require('../lib/mail');
 const quota = require('../lib/quota');
 const { hashPassword, checkStrength } = require('./auth');
 const { getPackage, disabledFeatures, fill } = require('./packages');
@@ -156,6 +157,9 @@ const ops = {
             if (!store.get('SELECT 1 FROM dns_zones WHERE zone = ?', domain)) { await dnsLib.createZone(store, domain, username, ip); log.push('Created the DNS zone'); }
           } catch (e) { log.push(`DNS zone not created: ${e.message}`); }
         }
+        if (mailLib.available()) {
+          try { await mailLib.rebuild(store); log.push('Enabled email for the domain (with a DKIM key)'); } catch (e) { log.push(`Email not set up: ${e.message}`); }
+        }
         return { account: publicAccount(store, row(store, username)), log };
       } catch (e) {
         for (const fn of undo.reverse()) { try { await fn(); } catch { /* best effort */ } }
@@ -200,6 +204,7 @@ const ops = {
       if (args.domain && args.domain !== a.domain) {
         if (args.domain.startsWith('www.')) throw httpError(400, 'Enter the domain without "www."');
         if (store.get('SELECT domain FROM domains WHERE domain = ?', args.domain)) throw httpError(409, 'That domain already exists on this server');
+        if (store.get('SELECT 1 FROM email_accounts WHERE domain = ? UNION SELECT 1 FROM email_forwarders WHERE domain = ?', a.domain, a.domain)) throw httpError(409, `${a.domain} has email accounts or forwarders. Remove them before changing the main domain.`);
         const zoneOwner = store.get('SELECT account FROM dns_zones WHERE zone = ?', args.domain);
         if (zoneOwner && zoneOwner.account !== a.username) throw httpError(409, 'A DNS zone for that domain belongs to another account');
         // The old domain's certificate cannot cover the new name: remove it first.
@@ -280,6 +285,7 @@ const ops = {
         if (await mysql.available()) for (const [u, h] of await mysqlUsersOf(username)) await mysql.sql(`ALTER USER ${mysql.lit(u)}@${mysql.lit(h)} ACCOUNT LOCK`);
         await syncWeb(ctx.store, username);
         await require('./databases').endPmaSessions(ctx.store, username).catch(() => {}); await require('./ftp').rebuild(ctx.store);
+        await mailLib.rebuild(ctx.store).catch(() => {});
       } catch (e) {
         ctx.store.run('UPDATE accounts SET suspended = 0, suspend_reason = NULL WHERE username = ?', username);
         await linux.unlock(username).catch(() => {});
@@ -299,6 +305,7 @@ const ops = {
       if (await mysql.available()) for (const [u, h] of await mysqlUsersOf(username)) await mysql.sql(`ALTER USER ${mysql.lit(u)}@${mysql.lit(h)} ACCOUNT UNLOCK`);
       await syncWeb(ctx.store, username);
       await require('./ftp').rebuild(ctx.store);
+      await mailLib.rebuild(ctx.store).catch(() => {});
     },
   },
 
@@ -327,8 +334,15 @@ const ops = {
         for (const z of zones) await dnsLib.deleteZone(ctx.store, z.zone).catch(() => {});
         if (zones.length) log.push(`Removed ${zones.length} DNS zone(s)`);
       }
+      const mailDomains = domainsOf(ctx.store, username).map((d) => d.domain);
       ctx.store.run('DELETE FROM accounts WHERE username = ?', username);
       await require('./databases').endPmaSessions(ctx.store, username).catch(() => {}); await require('./ftp').rebuild(ctx.store).catch(() => {});
+      if (mailLib.available()) {
+        await mailLib.rebuild(ctx.store).catch(() => {});
+        for (const d of mailDomains) mailLib.removeDomain(d);
+        mailLib.resetSending(username);
+        log.push('Removed email accounts and DKIM keys');
+      }
       return { log };
     },
   },

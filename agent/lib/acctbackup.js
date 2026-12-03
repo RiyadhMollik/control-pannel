@@ -115,6 +115,15 @@ async function createBackup(store, account, outFile, log = () => {}) {
       remoteMysql: store.all('SELECT * FROM remote_mysql WHERE account = ?', account),
       dnsZones: store.all('SELECT zone FROM dns_zones WHERE account = ?', account).map(({ zone }) => ({ zone, records: store.all('SELECT name, ttl, type, value FROM dns_records WHERE zone = ?', zone) })),
       redirects: store.all('SELECT domain, path, code, target, www, wildcard FROM redirects WHERE account = ?', account),
+      email: {
+        accounts: store.all('SELECT address, domain, local, password_hash, quota_mb, suspend_login, suspend_incoming, suspend_outgoing, created FROM email_accounts WHERE account = ?', account),
+        forwarders: store.all('SELECT domain, source, kind, dest, created FROM email_forwarders WHERE account = ?', account),
+        autoresponders: store.all('SELECT address, from_name, subject, body, html, interval_hours, start, stop, created FROM autoresponders WHERE account = ?', account),
+        filters: store.all('SELECT scope, name, match, rules, actions, enabled, position, created FROM mail_filters WHERE account = ?', account),
+        domains: store.all('SELECT m.domain, m.routing, m.default_action, m.default_target FROM mail_domains m JOIN domains d ON d.domain = m.domain WHERE d.account = ?', account),
+        dkim: store.all('SELECT domain FROM domains WHERE account = ?', account)
+          .map(({ domain }) => ({ domain, key: require('./mail').readDkimKey(domain) })).filter((x) => x.key),
+      },
       webSettings: store.all('SELECT key, value FROM web_settings WHERE account = ?', account),
       sslLibrary: {
         keys: store.all('SELECT label, type, pem, created FROM ssl_keys WHERE account = ?', account),
