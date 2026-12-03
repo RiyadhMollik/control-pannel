@@ -1,0 +1,212 @@
+'use strict';
+// cPanel Backup / Backup Wizard and WHM Backup Configuration / Backup Restoration.
+const fs = require('fs');
+const path = require('path');
+const zlib = require('zlib');
+const { PassThrough } = require('stream');
+const v = require('../../shared/validate');
+const mysql = require('../lib/mysql');
+const linux = require('../lib/linux');
+const { runAs, spawnAs } = require('../lib/runas');
+const bk = require('../lib/acctbackup');
+
+const DEFAULTS = { enabled: false, schedule: 'daily', weekday: 0, monthday: 1, hour: 2, retention: 7, destination: '/backup', databases: true };
+const config = (store) => ({ ...DEFAULTS, ...store.setting('backup_config', {}) });
+const stamp = (t = new Date()) => t.toISOString().slice(0, 19).replace('T', '_').replace(/:/g, '-');
+const dbName = v.str({ re: /^[a-z0-9_]{1,64}$/ });
+
+// Body of a stream-in connection (leftover bytes + the rest of the socket) as one readable.
+function streamBody(ctx) {
+  const { sock, leftover } = ctx.stream;
+  const p = new PassThrough();
+  if (leftover.length) p.write(leftover);
+  sock.pipe(p); sock.resume();
+  return p;
+}
+function ownDb(ctx, db) { if (!db.startsWith(`${ctx.actor.name}_`)) throw ctx.httpError(403, `${db} does not belong to your account`); return db; }
+
+// Recreates a missing account from backup metadata (used by WHM restore).
+async function recreate(ctx, meta) {
+  const a = meta.account;
+  const pkg = ctx.store.get('SELECT name FROM packages WHERE name = ?', a.package) ? a.package : 'default';
+  const tmpPw = `R${require('crypto').randomBytes(18).toString('base64url')}!9a`;
+  await require('./accounts').ops['accounts.create'].handler({ domain: a.domain, username: a.username, password: tmpPw, email: a.email || '', package: pkg, owner: undefined }, ctx);
+  // Put back the original panel password, settings and FTP accounts.
+  ctx.store.run('UPDATE accounts SET password_hash = ?, theme = ?, overrides = ?, owner = ? WHERE username = ?', a.password_hash, a.theme || 'light', a.overrides || '{}',
+    ctx.store.get('SELECT 1 FROM admins WHERE username = ?', a.owner) ? a.owner : 'root', a.username);
+  for (const f of meta.ftp || []) {
+    ctx.store.run('INSERT OR IGNORE INTO ftp_accounts (login, account, dir, quota_mb, hash, created) VALUES (?,?,?,?,?,?)', f.login, a.username, f.dir, f.quota_mb, f.hash, f.created);
+  }
+  for (const g of meta.git || []) ctx.store.run('INSERT OR IGNORE INTO git_repos (account, path, name, clone_url, created) VALUES (?,?,?,?,?)', a.username, g.path, g.name, g.clone_url, g.created);
+  for (const r of meta.remoteMysql || []) ctx.store.run('INSERT OR IGNORE INTO remote_mysql (account, host, comment) VALUES (?,?,?)', a.username, r.host, r.comment);
+}
+
+// ---------- scheduled server backups ----------
+let running = null;
+async function runAll(store, { reason = 'scheduled' } = {}) {
+  if (running) return running;
+  const cfg = config(store);
+  const day = new Date().toISOString().slice(0, 10);
+  const dest = path.join(cfg.destination, day, 'accounts');
+  const id = store.run('INSERT INTO backup_runs (started, accounts, log) VALUES (?, 0, ?)', Date.now(), `${reason} backup started\n`).lastInsertRowid;
+  const log = (line) => store.run("UPDATE backup_runs SET log = log || ? WHERE id = ?", `${new Date().toISOString().slice(11, 19)} ${line}\n`, id);
+  running = (async () => {
+    let ok = true; let n = 0;
+    try {
+      fs.mkdirSync(dest, { recursive: true, mode: 0o700 });
+      fs.chmodSync(cfg.destination, 0o700);
+      for (const { username } of store.all('SELECT username FROM accounts ORDER BY username')) {
+        try {
+          const r = await bk.createBackup(store, username, path.join(dest, `${username}.tar.gz`), (l) => log(`${username}: ${l}`));
+          log(`${username}: done (${(r.size / 1048576).toFixed(1)} MB)`); n++;
+        } catch (e) { ok = false; log(`${username}: FAILED ${e.message}`); }
+      }
+      // Retention: keep the newest N dated folders.
+      const dated = fs.readdirSync(cfg.destination).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort().reverse();
+      for (const old of dated.slice(cfg.retention)) { fs.rmSync(path.join(cfg.destination, old), { recursive: true, force: true }); log(`Removed old backup ${old}`); }
+    } catch (e) { ok = false; log(`FAILED: ${e.message}`); }
+    store.run('UPDATE backup_runs SET finished = ?, ok = ?, accounts = ? WHERE id = ?', Date.now(), ok ? 1 : 0, n, id);
+    store.setSetting('backup_last_day', day);
+  })().finally(() => { running = null; });
+  return id;
+}
+
+const ops = {
+  // ---------- cPanel ----------
+  'backup.summary': {
+    role: 'account', feature: 'backup', read: true,
+    schema: v.obj({}),
+    async handler(_, ctx) {
+      const home = await runAs(ctx.actor.name, 'list', { path: '/', hidden: false });
+      return {
+        full: home.items.filter((i) => i.type === 'file' && /^backup-.*\.tar\.gz$/.test(i.name)),
+        databases: await mysql.available() ? (await require('./databases').accountDbs(ctx.actor.name)) : [],
+      };
+    },
+  },
+  'backup.generateFull': {
+    role: 'account', feature: 'backup',
+    schema: v.obj({}),
+    async handler(_, ctx) {
+      require('./files').assertQuota(ctx);
+      const tmp = path.join(bk.tmpDir('full'), 'b.tar.gz');
+      try {
+        await bk.createBackup(ctx.store, ctx.actor.name, tmp);
+        // Hand the file to the account (written as the account, so it owns it and quota applies).
+        const name = `backup-${stamp()}_${ctx.actor.name}.tar.gz`;
+        const child = spawnAs(ctx.actor.name, 'upload', { dir: '/', name });
+        const out = []; child.stdout.on('data', (d) => out.push(d));
+        child.stdin.on('error', () => {});
+        fs.createReadStream(tmp).on('error', () => child.kill()).pipe(child.stdin);
+        await child.done;
+        return JSON.parse(Buffer.concat(out).toString()).result;
+      } finally { fs.rmSync(path.dirname(tmp), { recursive: true, force: true }); }
+    },
+  },
+  'backup.dbDownload': {
+    role: 'account', feature: 'backup', stream: 'out', read: true,
+    schema: v.obj({ db: dbName }),
+    async handler({ db }, ctx) {
+      ownDb(ctx, db);
+      if (!(await mysql.sql(`SELECT 1 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ${mysql.lit(db)}`)).length) throw ctx.httpError(404, 'No such database');
+      ctx.stream.reply({ ok: true, header: { name: `${db}.sql.gz`, mime: 'application/gzip' } });
+      const gz = zlib.createGzip();
+      gz.on('error', () => ctx.stream.sock.destroy());
+      gz.pipe(ctx.stream.sock, { end: false });
+      try { await bk.dumpDatabase(db, gz); } catch { ctx.stream.sock.destroy(); return undefined; }
+      await new Promise((r) => (gz.readableEnded ? r() : gz.once('end', r)));
+      return undefined;
+    },
+  },
+  'backup.dbRestore': {
+    role: 'account', feature: 'backup', stream: 'in',
+    schema: v.obj({ db: dbName }),
+    target: (a) => a.db,
+    async handler({ db }, ctx) {
+      ownDb(ctx, db);
+      if (!(await mysql.sql(`SELECT 1 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ${mysql.lit(db)}`)).length) {
+        await require('./databases').ops['mysql.createDb'].handler({ name: db.slice(ctx.actor.name.length + 1) }, ctx);
+      }
+      await bk.importSql(db, streamBody(ctx));
+      return { ok: true, db };
+    },
+  },
+
+  // ---------- WHM ----------
+  'backups.config': {
+    role: 'root', read: true,
+    schema: v.obj({}),
+    handler(_, { store }) {
+      return { config: config(store), running: !!running, runs: store.all('SELECT id, started, finished, ok, accounts FROM backup_runs ORDER BY id DESC LIMIT 20') };
+    },
+  },
+  'backups.setConfig': {
+    role: 'root',
+    schema: v.obj({
+      enabled: v.bool(), schedule: v.oneOf(['daily', 'weekly', 'monthly']),
+      weekday: v.int({ min: 0, max: 6 }), monthday: v.int({ min: 1, max: 28 }), hour: v.int({ min: 0, max: 23 }),
+      retention: v.int({ min: 1, max: 365 }), destination: v.str({ re: /^\/[A-Za-z0-9._/-]{1,200}$/ }), databases: v.bool(),
+    }),
+    handler(args, { store, httpError }) {
+      const d = path.normalize(args.destination);
+      if (['/', '/home', '/etc', '/var', '/usr', '/root', '/tmp', '/var/lib/cp'].includes(d) || d.startsWith('/home/') || d.startsWith('/proc') || d.startsWith('/sys')) {
+        throw httpError(400, 'Choose a dedicated folder for backups, such as /backup');
+      }
+      store.setSetting('backup_config', { ...args, destination: d });
+    },
+  },
+  'backups.runNow': {
+    role: 'root',
+    schema: v.obj({}),
+    async handler(_, { store, httpError }) {
+      if (running) throw httpError(409, 'A backup is already running');
+      return { id: await runAll(store, { reason: 'manual' }) };
+    },
+  },
+  'backups.run': {
+    role: 'root', read: true,
+    schema: v.obj({ id: v.int({ min: 1 }) }),
+    handler({ id }, { store }) { return store.get('SELECT * FROM backup_runs WHERE id = ?', id) || null; },
+  },
+  'backups.list': {
+    role: 'root', read: true,
+    schema: v.obj({}),
+    handler(_, { store }) {
+      const dest = config(store).destination;
+      if (!fs.existsSync(dest)) return [];
+      return fs.readdirSync(dest).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort().reverse().map((date) => {
+        const dir = path.join(dest, date, 'accounts');
+        const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /^[a-z][a-z0-9]{0,15}\.tar\.gz$/.test(f)) : [];
+        return { date, accounts: files.map((f) => ({ account: f.replace('.tar.gz', ''), size: fs.statSync(path.join(dir, f)).size, exists: !!store.get('SELECT 1 FROM accounts WHERE username = ?', f.replace('.tar.gz', '')) })) };
+      });
+    },
+  },
+  'backups.restore': {
+    role: 'root',
+    schema: v.obj({ date: v.str({ re: /^\d{4}-\d{2}-\d{2}$/ }), account: v.str({ re: v.RE.username }) }),
+    target: (a) => `${a.account} from ${a.date}`,
+    async handler({ date, account }, ctx) {
+      const file = path.join(config(ctx.store).destination, date, 'accounts', `${account}.tar.gz`);
+      if (!fs.existsSync(file)) throw ctx.httpError(404, 'No such backup');
+      const log = [];
+      await bk.restoreBackup(ctx.store, file, (l) => log.push(l), { recreate: (meta) => recreate(ctx, meta) });
+      await require('./ftp').rebuild(ctx.store);
+      return { log };
+    },
+  },
+};
+
+function start({ store }) {
+  setInterval(() => {
+    const cfg = config(store);
+    if (!cfg.enabled || running) return;
+    const now = new Date();
+    if (now.getHours() !== cfg.hour) return;
+    if (cfg.schedule === 'weekly' && now.getDay() !== cfg.weekday) return;
+    if (cfg.schedule === 'monthly' && now.getDate() !== cfg.monthday) return;
+    if (store.setting('backup_last_day', '') === now.toISOString().slice(0, 10)) return;
+    runAll(store).catch((e) => console.error('[cpd] backup:', e.message));
+  }, 60 * 1000).unref();
+}
+
+module.exports = { ops, start, runAll };

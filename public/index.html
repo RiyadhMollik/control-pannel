@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Control Panel</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <div id="auth" class="auth hidden">
+    <form id="auth-form" class="auth-card">
+      <div class="brand big"><span class="logo">cp</span> Control Panel</div>
+      <p id="auth-msg" class="muted"></p>
+      <label>Username <input id="auth-user" autocomplete="username" required value="admin" autocapitalize="off" spellcheck="false"></label>
+      <label>Password <input type="password" id="auth-pw" autocomplete="current-password" required minlength="8"></label>
+      <label id="auth-pw2-wrap" class="hidden">Confirm password <input type="password" id="auth-pw2" autocomplete="new-password"></label>
+      <p id="auth-err" class="error"></p>
+      <button class="btn primary wide" type="submit" id="auth-btn">Log in</button>
+    </form>
+  </div>
+
+  <div id="shell" class="shell hidden">
+    <aside class="sidebar">
+      <div class="brand"><span class="logo">cp</span> Control Panel</div>
+      <nav id="nav">
+        <div class="nav-group">General</div>
+        <a href="#/dashboard" data-view="dashboard">◧ Dashboard</a>
+        <div class="nav-group">Files</div>
+        <a href="#/files" data-view="files">▤ File Manager</a>
+        <div class="nav-group">Databases</div>
+        <a href="#/databases" data-view="databases">⛁ MySQL Databases</a>
+        <div class="nav-group">Software</div>
+        <a href="#/apps" data-view="apps">⬢ Applications</a>
+        <a href="#/websites" data-view="websites">⊕ Domains &amp; SSL</a>
+        <a href="#/backups" data-view="backups">⟲ Backups</a>
+        <div class="nav-group">Advanced</div>
+        <a href="#/cron" data-view="cron">◷ Cron Jobs</a>
+        <a href="#/processes" data-view="processes">≣ Processes</a>
+        <a href="#/logs" data-view="logs">☰ Logs</a>
+        <a href="#/terminal" data-view="terminal">❯_ Terminal</a>
+        <div class="nav-group">Administration</div>
+        <a href="#/users" data-view="users">👤 Users &amp; Audit</a>
+      </nav>
+    </aside>
+    <div class="main">
+      <header class="topbar">
+        <button class="btn ghost menu-btn" id="menu-btn" aria-label="Menu">☰</button>
+        <h1 id="page-title">Dashboard</h1>
+        <div class="spacer"></div>
+        <span class="muted" id="whoami"></span>
+        <button class="btn ghost" id="account-btn" title="Change password"></button>
+        <button class="btn" id="logout-btn">Log out</button>
+      </header>
+      <main id="view" class="view"></main>
+    </div>
+  </div>
+
+  <div id="modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-head"><h2 id="modal-title"></h2><button class="btn ghost" data-close>✕</button></div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+  <div id="toasts" class="toasts"></div>
+
+  <script src="/app.js"></script>
+  <script src="/vt.js"></script>
+  <script src="/views/dashboard.js"></script>
+  <script src="/views/files.js"></script>
+  <script src="/views/databases.js"></script>
+  <script src="/views/apps.js"></script>
+  <script src="/views/websites.js"></script>
+  <script src="/views/cron.js"></script>
+  <script src="/views/processes.js"></script>
+  <script src="/views/backups.js"></script>
+  <script src="/views/logs.js"></script>
+  <script src="/views/terminal.js"></script>
+  <script src="/views/users.js"></script>
+</body>
+</html>

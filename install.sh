@@ -1,0 +1,265 @@
+#!/usr/bin/env bash
+# Installs the control panel (WHM + cPanel style) on a fresh Ubuntu 24.04 server. Run as root.
+# Safe to run again: it updates the code and config, and keeps accounts and data.
+#
+#   sudo ./install.sh
+#
+# Options (environment):
+#   CP_ROOT_PASSWORD   set the WHM root password without prompting (automation/tests)
+#   CP_NODE            path to a node binary (v22.13+) to use instead of downloading one
+#   CP_SKIP_APT=1      skip package installation (already installed)
+set -euo pipefail
+
+SRC="$(cd "$(dirname "$0")" && pwd)"
+PREFIX=/usr/local/cp
+NODE_VERSION=v24.15.0
+
+say() { printf '\n\033[1;34m==>\033[0m %s\n' "$*"; }
+die() { printf '\033[1;31mError:\033[0m %s\n' "$*" >&2; exit 1; }
+
+[ "$(id -u)" = 0 ] || die "run as root (sudo ./install.sh)"
+. /etc/os-release
+[ "${ID:-}" = ubuntu ] || die "this installer supports Ubuntu (found ${ID:-unknown})"
+[ "${VERSION_ID%%.*}" -ge 22 ] || die "Ubuntu 22.04 or newer is required"
+
+# ---------------------------------------------------------------- packages
+if [ "${CP_SKIP_APT:-}" != 1 ]; then
+  say "Installing packages (nginx, Apache, PHP-FPM, MySQL, tools)"
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update -q
+  apt-get install -y -q --no-install-recommends \
+    nginx apache2 libapache2-mod-fcgid \
+    php-fpm php-cli php-mysql php-curl php-gd php-mbstring php-xml php-zip php-intl php-bcmath php-imagick \
+    mysql-server \
+    openssl ca-certificates curl xz-utils acl quota zip unzip tar gzip bzip2 rsync cron procps psmisc util-linux \
+    pure-ftpd imagemagick git apache2-utils
+  # phpMyAdmin without its own web-server or database setup: the panel serves it and signs users in.
+  echo 'phpmyadmin phpmyadmin/dbconfig-install boolean false' | debconf-set-selections
+  echo 'phpmyadmin phpmyadmin/reconfigure-webserver multiselect' | debconf-set-selections
+  apt-get install -y -q --no-install-recommends phpmyadmin
+fi
+
+# ---------------------------------------------------------------- node
+node_ok() { "$1" -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>22||(a===22&&b>=13)?0:1)' 2>/dev/null; }
+NODE=""
+if [ -n "${CP_NODE:-}" ] && node_ok "$CP_NODE"; then NODE="$CP_NODE"
+elif [ -x "$PREFIX/node/bin/node" ] && node_ok "$PREFIX/node/bin/node"; then NODE="$PREFIX/node/bin/node"
+fi
+if [ -z "$NODE" ]; then
+  say "Downloading Node.js $NODE_VERSION from nodejs.org (checksum verified)"
+  case "$(uname -m)" in x86_64) ARCH=x64 ;; aarch64) ARCH=arm64 ;; *) die "unsupported CPU $(uname -m)" ;; esac
+  TMP=$(mktemp -d)
+  FILE="node-$NODE_VERSION-linux-$ARCH.tar.xz"
+  curl -fsSL "https://nodejs.org/dist/$NODE_VERSION/$FILE" -o "$TMP/$FILE"
+  curl -fsSL "https://nodejs.org/dist/$NODE_VERSION/SHASUMS256.txt" -o "$TMP/SHASUMS256.txt"
+  (cd "$TMP" && grep " $FILE\$" SHASUMS256.txt | sha256sum -c -) || die "Node.js checksum mismatch"
+  rm -rf "$PREFIX/node.new" && mkdir -p "$PREFIX/node.new"
+  tar -xJf "$TMP/$FILE" -C "$PREFIX/node.new" --strip-components=1
+  rm -rf "$PREFIX/node" && mv "$PREFIX/node.new" "$PREFIX/node"
+  rm -rf "$TMP"
+  NODE="$PREFIX/node/bin/node"
+elif [ "$NODE" != "$PREFIX/node/bin/node" ]; then
+  mkdir -p "$PREFIX/node/bin" && install -m 0755 "$NODE" "$PREFIX/node/bin/node"
+  NODE="$PREFIX/node/bin/node"
+fi
+echo "Node: $($NODE --version)"
+
+# ---------------------------------------------------------------- code
+say "Installing panel code to $PREFIX"
+mkdir -p "$PREFIX/app"
+for d in agent web shared templates; do
+  rm -rf "$PREFIX/app/$d.new"
+  cp -a "$SRC/$d" "$PREFIX/app/$d.new"
+  rm -rf "$PREFIX/app/$d" && mv "$PREFIX/app/$d.new" "$PREFIX/app/$d"
+done
+chown -R root:root "$PREFIX" && chmod -R go-w "$PREFIX"
+
+# ---------------------------------------------------------------- users and directories
+id cp-panel >/dev/null 2>&1 || useradd --system --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin cp-panel
+install -d -m 0700 -o root -g root /var/lib/cp
+install -d -m 0755 /etc/cp /etc/cp/nginx /etc/cp/nginx/redirect-https /etc/cp/ssl/domains
+install -d -m 0750 -o root -g cp-panel /etc/cp/ssl
+install -d -m 0755 /var/log/cp
+install -d -m 0750 -o root -g adm /var/log/cp/domlogs
+install -d -m 0755 /usr/share/cp /usr/share/cp/default /var/www/cp-acme
+install -m 0644 "$SRC/templates/suspended.html" /usr/share/cp/suspended.html
+install -m 0644 "$SRC/templates/default-index.html" /usr/share/cp/default/index.html
+# nginx writes domain logs; Apache (www-data) writes its error logs there too
+chown www-data:adm /var/log/cp/domlogs
+
+# ---------------------------------------------------------------- panel TLS certificate
+if [ ! -s /etc/cp/ssl/panel.crt ]; then
+  say "Creating a self-signed certificate for the panel"
+  openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=$(hostname -f 2>/dev/null || hostname)" \
+    -addext "subjectAltName=DNS:$(hostname -f 2>/dev/null || hostname),DNS:localhost,IP:127.0.0.1" \
+    -keyout /etc/cp/ssl/panel.key -out /etc/cp/ssl/panel.crt 2>/dev/null
+fi
+chown root:cp-panel /etc/cp/ssl/panel.key /etc/cp/ssl/panel.crt
+chmod 0640 /etc/cp/ssl/panel.key && chmod 0644 /etc/cp/ssl/panel.crt
+
+# ---------------------------------------------------------------- nginx (front end)
+say "Configuring nginx (front end on :80/:443)"
+install -m 0644 "$SRC/templates/nginx-http.conf" /etc/nginx/conf.d/cp-http.conf
+install -m 0644 "$SRC/templates/nginx-proxy.conf" /etc/cp/nginx/proxy.conf
+rm -f /etc/nginx/sites-enabled/default
+cat > /etc/nginx/sites-enabled/000-cp-default.conf <<'EOF'
+# Managed by the control panel: requests for unknown hosts.
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    server_name _;
+    root /usr/share/cp/default;
+    location ^~ /.well-known/acme-challenge/ { root /var/www/cp-acme; default_type text/plain; }
+    location / { try_files /index.html =404; }
+}
+EOF
+
+# ---------------------------------------------------------------- Apache (PHP back end, .htaccess)
+say "Configuring Apache (back end on 127.0.0.1:8080)"
+install -m 0644 "$SRC/templates/apache-ports.conf" /etc/apache2/ports.conf
+install -m 0644 "$SRC/templates/apache-cp.conf" /etc/apache2/conf-available/cp.conf
+a2dismod -q -f mpm_prefork >/dev/null 2>&1 || true
+for m in php8.3 php8.1; do a2dismod -q "$m" >/dev/null 2>&1 || true; done
+a2enmod -q mpm_event proxy proxy_fcgi remoteip rewrite headers setenvif alias expires deflate auth_basic authn_file authz_user >/dev/null
+a2dissite -q 000-default >/dev/null 2>&1 || true
+a2disconf -q 'php*-fpm' >/dev/null 2>&1 || true
+a2enconf -q cp >/dev/null
+rm -f /etc/apache2/sites-enabled/000-default.conf
+
+# ---------------------------------------------------------------- PHP-FPM
+for ini in /etc/php/*/fpm/php.ini; do
+  [ -f "$ini" ] || continue
+  sed -i -e 's/^;\?expose_php = .*/expose_php = Off/' -e 's/^upload_max_filesize = .*/upload_max_filesize = 128M/' -e 's/^post_max_size = .*/post_max_size = 128M/' "$ini"
+done
+
+# ---------------------------------------------------------------- Pure-FTPd
+# Virtual FTP users (PureDB, generated by the panel) plus each account's own login (system auth).
+if [ -d /etc/pure-ftpd/conf ]; then
+  C=/etc/pure-ftpd/conf
+  echo yes > $C/ChrootEveryone;   echo yes > $C/NoAnonymous;    echo 1000 > $C/MinUID
+  echo yes > $C/DontResolve;      echo yes > $C/DisplayDotFiles; echo no > $C/PAMAuthentication
+  echo yes > $C/UnixAuthentication; echo /etc/pure-ftpd/pureftpd.pdb > $C/PureDB
+  echo '30000 30100' > $C/PassivePortRange; echo 1 > $C/TLS; echo 10 > $C/MaxClientsPerIP
+  ln -sf ../conf/PureDB /etc/pure-ftpd/auth/40puredb
+  ln -sf ../conf/UnixAuthentication /etc/pure-ftpd/auth/65unix
+  rm -f /etc/pure-ftpd/auth/70pam
+  install -d -m 0700 /etc/ssl/private
+  cat /etc/cp/ssl/panel.key /etc/cp/ssl/panel.crt > /etc/ssl/private/pure-ftpd.pem; chmod 600 /etc/ssl/private/pure-ftpd.pem
+  [ -f /etc/pure-ftpd/pureftpd.passwd ] || install -m 0600 /dev/null /etc/pure-ftpd/pureftpd.passwd
+  pure-pw mkdb /etc/pure-ftpd/pureftpd.pdb -f /etc/pure-ftpd/pureftpd.passwd
+fi
+
+# ---------------------------------------------------------------- phpMyAdmin (internal, 127.0.0.1:2090)
+# Reached only through the panel (/3rdparty/phpMyAdmin/), which passes short-lived MySQL credentials.
+if [ -d /usr/share/phpmyadmin ]; then
+  id cp-pma >/dev/null 2>&1 || useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin cp-pma
+  install -d -o root -g root -m 0755 /var/lib/cp-pma
+  install -d -o cp-pma -g cp-pma -m 0700 /var/lib/cp-pma/tmp
+  install -d -m 0755 /usr/share/cp/pma-root/3rdparty
+  ln -sfn /usr/share/phpmyadmin /usr/share/cp/pma-root/3rdparty/phpMyAdmin
+  install -d -m 0755 /etc/phpmyadmin/conf.d
+  cp "$SRC/templates/phpmyadmin-cp.php" /etc/phpmyadmin/conf.d/cp.php
+  chgrp cp-pma /etc/phpmyadmin/conf.d/cp.php; chmod 0640 /etc/phpmyadmin/conf.d/cp.php
+  [ -f /var/lib/phpmyadmin/blowfish_secret.inc.php ] && chgrp cp-pma /var/lib/phpmyadmin/blowfish_secret.inc.php && chmod 0640 /var/lib/phpmyadmin/blowfish_secret.inc.php
+  PV=$(ls /etc/php | sort -V | tail -1)
+  sed "s/@PHPV@/$PV/g" "$SRC/templates/phpmyadmin-fpm.conf" > "/etc/php/$PV/fpm/pool.d/cp-pma.conf"
+  sed "s/@PHPV@/$PV/g" "$SRC/templates/phpmyadmin-nginx.conf" > /etc/nginx/conf.d/cp-pma.conf
+fi
+
+# ---------------------------------------------------------------- systemd units
+say "Installing services"
+cat > /etc/systemd/system/cpd.service <<EOF
+[Unit]
+Description=Control panel agent (privileged)
+After=network.target mysql.service
+Wants=mysql.service
+
+[Service]
+Type=simple
+ExecStart=$NODE $PREFIX/app/agent/cpd.js serve
+Environment=NODE_ENV=production
+RuntimeDirectory=cp
+RuntimeDirectoryMode=0755
+Restart=on-failure
+RestartSec=2
+UMask=0022
+
+[Install]
+WantedBy=multi-user.target
+EOF
+cat > /etc/systemd/system/cp-web.service <<EOF
+[Unit]
+Description=Control panel web interface (WHM :2087, cPanel :2083)
+After=network.target cpd.service
+Wants=cpd.service
+
+[Service]
+Type=simple
+User=cp-panel
+Group=cp-panel
+ExecStart=$NODE $PREFIX/app/web/server.js
+Environment=NODE_ENV=production
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+ReadOnlyPaths=/
+ReadWritePaths=/run/cp
+
+[Install]
+WantedBy=multi-user.target
+EOF
+install -m 0755 /dev/stdin /usr/local/sbin/cpd <<EOF
+#!/bin/sh
+exec $NODE $PREFIX/app/agent/cpd.js "\$@"
+EOF
+
+systemctl daemon-reload
+systemd-tmpfiles --create >/dev/null 2>&1 || true
+install -d -m 0755 /run/php
+systemctl enable -q mysql nginx apache2 cron
+for u in $(systemctl list-unit-files --no-legend 'php*-fpm.service' | awk '{print $1}'); do systemctl enable -q "$u"; systemctl restart "$u"; done
+systemctl restart mysql
+systemctl list-unit-files pure-ftpd.service >/dev/null 2>&1 && { systemctl enable -q pure-ftpd; systemctl restart pure-ftpd; }
+nginx -t -q && systemctl restart nginx
+apache2ctl configtest 2>/dev/null && systemctl restart apache2
+systemctl enable -q cpd cp-web
+systemctl restart cpd
+sleep 1
+systemctl restart cp-web
+
+# ---------------------------------------------------------------- WHM root password
+if ! "$NODE" "$PREFIX/app/agent/cpd.js" has-root; then
+  say "Set the WHM root password"
+  if [ -n "${CP_ROOT_PASSWORD:-}" ]; then PW="$CP_ROOT_PASSWORD"
+  else
+    while :; do
+      read -rsp "WHM root password: " PW; echo
+      read -rsp "Again: " PW2; echo
+      [ "$PW" = "$PW2" ] && [ ${#PW} -ge 8 ] && break
+      echo "Passwords must match and be at least 8 characters."
+    done
+  fi
+  printf '%s' "$PW" | "$NODE" "$PREFIX/app/agent/cpd.js" set-root-password
+  unset PW PW2
+fi
+
+# ---------------------------------------------------------------- firewall
+if command -v ufw >/dev/null && ufw status | grep -q 'Status: active'; then
+  for p in 21 80 443 2083 2087; do ufw allow "$p/tcp" >/dev/null; done
+  ufw allow 30000:30100/tcp >/dev/null
+fi
+
+IP=$(hostname -I 2>/dev/null | awk '{print $1}')
+say "Done."
+echo "  WHM:    https://${IP:-SERVER-IP}:2087   (user: root)"
+echo "  cPanel: https://${IP:-SERVER-IP}:2083"
+echo "  The certificate is self-signed until you set a hostname with a real certificate."

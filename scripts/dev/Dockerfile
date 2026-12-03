@@ -1,0 +1,17 @@
+# Disposable Ubuntu 24.04 "server" with systemd, used to test install.sh and the panel.
+FROM ubuntu:24.04
+ENV container=docker DEBIAN_FRONTEND=noninteractive
+RUN apt-get update -q && apt-get install -y -q --no-install-recommends systemd systemd-sysv dbus ca-certificates curl \
+    && apt-get install -y -q --no-install-recommends \
+       nginx apache2 libapache2-mod-fcgid php-fpm php-cli php-mysql php-curl php-gd php-mbstring php-xml php-zip php-intl php-bcmath php-imagick \
+       mysql-server openssl xz-utils acl quota zip unzip tar gzip bzip2 rsync cron procps psmisc util-linux dnsutils \
+       pure-ftpd imagemagick git apache2-utils lftp \
+    && echo 'phpmyadmin phpmyadmin/dbconfig-install boolean false' | debconf-set-selections \
+    && echo 'phpmyadmin phpmyadmin/reconfigure-webserver multiselect' | debconf-set-selections \
+    && apt-get install -y -q --no-install-recommends phpmyadmin \
+    && rm -rf /var/lib/apt/lists/* \
+    && rm -f /lib/systemd/system/multi-user.target.wants/* /etc/systemd/system/*.wants/getty* \
+       /lib/systemd/system/local-fs.target.wants/* /lib/systemd/system/sockets.target.wants/*udev* \
+       /lib/systemd/system/sockets.target.wants/*initctl*
+STOPSIGNAL SIGRTMIN+3
+CMD ["/sbin/init"]

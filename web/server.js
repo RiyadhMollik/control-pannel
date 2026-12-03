@@ -1,0 +1,283 @@
+#!/usr/bin/env node
+'use strict';
+// cp-web: serves WHM (2087) and cPanel (2083) over HTTPS. Runs as the unprivileged `cp-panel`
+// user. Holds sessions only; every action is forwarded to the root agent with the session's actor.
+const http = require('http');
+const https = require('https');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { call, openStream, readReply } = require('./agent-client');
+
+const UI = path.join(__dirname, 'ui');
+const SHARED = path.join(__dirname, '..', 'shared');
+const SSL_DIR = process.env.CP_SSL || '/etc/cp/ssl';
+const DEV = process.env.CP_DEV === '1'; // plain HTTP, for local development only
+const BIND = process.env.CP_BIND || '0.0.0.0';
+const PANELS = {
+  whm: { port: Number(process.env.CP_WHM_PORT || 2087), cookie: 'whm_session', page: 'whm.html' },
+  cpanel: { port: Number(process.env.CP_CPANEL_PORT || 2083), cookie: 'cpanel_session', page: 'cpanel.html' },
+};
+const IDLE = 60 * 60 * 1000; // sessions expire after an hour without requests
+const RECHECK = 30 * 1000; // re-validate the actor with the agent this often
+// Ops the browser can never call directly (they have their own endpoints, or are install-time only).
+const BLOCKED = new Set(['auth.login', 'auth.sso.redeem', 'auth.bootstrapRoot', 'auth.check']);
+
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.woff2': 'font/woff2' };
+
+// ---------- sessions ----------
+const sessions = new Map(); // token -> { panel, actor, csrf, lastSeen, checked }
+setInterval(() => { const now = Date.now(); for (const [t, s] of sessions) if (now - s.lastSeen > IDLE) sessions.delete(t); }, 60000).unref();
+
+function cookies(req) {
+  const out = {};
+  for (const part of (req.headers.cookie || '').split(';')) { const i = part.indexOf('='); if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim()); }
+  return out;
+}
+function setCookie(res, panel, value, maxAge) {
+  const p = PANELS[panel];
+  res.setHeader('Set-Cookie', `${p.cookie}=${value}; Path=/; HttpOnly; SameSite=Strict${DEV ? '' : '; Secure'}${maxAge !== undefined ? `; Max-Age=${maxAge}` : ''}`);
+}
+function newSession(res, panel, actor) {
+  const token = crypto.randomBytes(32).toString('hex');
+  const s = { panel, actor, csrf: crypto.randomBytes(24).toString('hex'), lastSeen: Date.now(), checked: Date.now() };
+  sessions.set(token, s);
+  setCookie(res, panel, token);
+  return s;
+}
+async function getSession(req, panel) {
+  const token = cookies(req)[PANELS[panel].cookie];
+  const s = token && sessions.get(token);
+  if (!s || s.panel !== panel) return null;
+  if (Date.now() - s.lastSeen > IDLE) { sessions.delete(token); return null; }
+  s.lastSeen = Date.now();
+  if (Date.now() - s.checked > RECHECK) {
+    try { s.actor = { ...s.actor, ...await call('auth.check', {}, s.actor) }; s.checked = Date.now(); } catch (e) {
+      if (e.status === 401 || e.status === 403) { sessions.delete(token); return null; }
+      throw e;
+    }
+  }
+  s.token = token;
+  return s;
+}
+function dropSession(req, res, panel) {
+  const token = cookies(req)[PANELS[panel].cookie];
+  if (token) sessions.delete(token);
+  setCookie(res, panel, '', 0);
+}
+
+// ---------- helpers ----------
+function clientIp(req) { return req.socket.remoteAddress ? req.socket.remoteAddress.replace(/^::ffff:/, '') : ''; }
+function send(res, status, body, headers = {}) {
+  const data = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body);
+  res.writeHead(status, { 'Content-Type': typeof body === 'object' && !Buffer.isBuffer(body) ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', ...headers });
+  res.end(data);
+}
+function readJson(req, limit = 2 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    let size = 0; const chunks = [];
+    req.on('data', (c) => { size += c.length; if (size > limit) { reject(Object.assign(new Error('Request too large'), { status: 413 })); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => { if (!chunks.length) return resolve({}); try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { reject(Object.assign(new Error('Invalid JSON'), { status: 400 })); } });
+    req.on('error', reject);
+  });
+}
+function serveFile(res, file) {
+  fs.stat(file, (err, st) => {
+    if (err || !st.isFile()) return send(res, 404, 'Not found');
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Content-Length': st.size, 'Cache-Control': 'no-cache' });
+    fs.createReadStream(file).pipe(res);
+    return undefined;
+  });
+}
+function staticPath(urlPath) {
+  // /shared/features.js is also used by the browser.
+  if (urlPath === '/shared/features.js') return path.join(SHARED, 'features.js');
+  const rel = path.normalize(decodeURIComponent(urlPath)).replace(/^([/\\])+/, '');
+  if (rel.split(/[/\\]/).some((x) => x.startsWith('.'))) return null;
+  const full = path.join(UI, rel);
+  return full.startsWith(UI + path.sep) ? full : null;
+}
+
+// ---------- request handling ----------
+function handler(panel) {
+  return async (req, res) => {
+    res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'same-origin');
+    res.setHeader('X-Frame-Options', 'DENY');
+    const url = new URL(req.url, 'http://x');
+    const p = url.pathname;
+    try {
+      if (p.startsWith('/3rdparty/phpMyAdmin/') || p === '/3rdparty/phpMyAdmin') return await pmaProxy(panel, req, res, p);
+      if (p.startsWith('/api/')) return await api(panel, req, res, p, url);
+      if (p === '/sso' && panel === 'cpanel') return await sso(req, res, url);
+      if (p === '/' || p === '/index.html') return serveFile(res, path.join(UI, PANELS[panel].page));
+      const f = staticPath(p);
+      if (!f || /\.html$/.test(f)) return send(res, 404, 'Not found');
+      return serveFile(res, f);
+    } catch (e) {
+      const status = e.status || 500;
+      if (status >= 500) console.error(`[cp-web] ${req.method} ${p}:`, e.message);
+      if (!res.headersSent) send(res, status, { error: e.message, field: e.field });
+      return undefined;
+    }
+  };
+}
+
+async function api(panel, req, res, p, url) {
+  if (p === '/api/session' && req.method === 'GET') {
+    const branding = await call('settings.branding', {}, null).catch(() => ({ name: 'Control Panel' }));
+    const s = await getSession(req, panel);
+    // Ports as the browser sees them (they differ behind NAT or port mapping).
+    const ports = { whm: Number(process.env.CP_WHM_PUBLIC_PORT || PANELS.whm.port), cpanel: Number(process.env.CP_CPANEL_PUBLIC_PORT || PANELS.cpanel.port) };
+    return send(res, 200, s ? { panel, branding, ports, actor: s.actor, csrf: s.csrf } : { panel, branding, ports, actor: null });
+  }
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    // Same-origin requests only (the session cookie is SameSite=Strict as well).
+    const origin = req.headers.origin;
+    if (origin && new URL(origin).host !== req.headers.host) return send(res, 403, { error: 'Cross-origin request refused' });
+  }
+  if (p === '/api/login' && req.method === 'POST') {
+    const b = await readJson(req, 16 * 1024);
+    const r = await call('auth.login', { panel, username: String(b.username || ''), password: String(b.password || ''), otp: b.otp ? String(b.otp) : undefined, ip: clientIp(req) });
+    if (r.needOtp) return send(res, 200, { needOtp: true });
+    dropSession(req, res, panel);
+    const s = newSession(res, panel, { ...r.actor, panel });
+    return send(res, 200, { actor: s.actor, csrf: s.csrf, lastLogin: r.lastLogin, lastIp: r.lastIp });
+  }
+  const s = await getSession(req, panel);
+  if (!s) return send(res, 401, { error: 'Your session has expired. Please log in again.' });
+  if (req.method !== 'GET' && req.headers['x-csrf-token'] !== s.csrf) return send(res, 403, { error: 'Invalid security token. Reload the page.' });
+  if (p === '/api/logout' && req.method === 'POST') {
+    if (s.pma) call('mysql.pmaEnd', { user: s.pma.user }, s.actor).catch(() => {});
+    sessions.delete(s.token); setCookie(res, panel, '', 0); return send(res, 200, { ok: true });
+  }
+
+  const m = p.match(/^\/api\/rpc\/([a-zA-Z0-9_.]+)$/);
+  if (m && req.method === 'POST') {
+    const op = m[1];
+    if (BLOCKED.has(op)) return send(res, 404, { error: 'Unknown operation' });
+    const args = await readJson(req);
+    const result = await call(op, args, { ...s.actor, panel, ip: clientIp(req) });
+    return send(res, 200, result === undefined ? { ok: true } : result);
+  }
+  // Streams: POST /api/stream/<op>?a=<base64url JSON args> uploads the request body;
+  // GET /api/stream/<op>?a=... downloads (the agent checks the op is that kind of stream).
+  const sm = p.match(/^\/api\/stream\/([a-zA-Z0-9_.]+)$/);
+  if (sm && (req.method === 'POST' || req.method === 'GET')) {
+    let args;
+    try { args = JSON.parse(Buffer.from(url.searchParams.get('a') || 'e30', 'base64url').toString('utf8')); } catch { return send(res, 400, { error: 'Bad arguments' }); }
+    const actor = { ...s.actor, panel, ip: clientIp(req) };
+    return req.method === 'POST' ? streamIn(sm[1], args, actor, req, res) : streamOut(sm[1], args, actor, req, res);
+  }
+  return send(res, 404, { error: 'Not found' });
+}
+
+async function streamIn(op, args, actor, req, res) {
+  const sock = openStream(op, args, actor, 'in');
+  const reply = readReply(sock);
+  req.pipe(sock); // ends the socket's write side when the body is complete
+  req.on('aborted', () => sock.destroy());
+  try {
+    const { msg } = await reply;
+    sock.destroy();
+    return send(res, 200, msg.result === undefined || msg.result === null ? { ok: true } : msg.result);
+  } catch (e) {
+    req.unpipe(sock); req.resume(); // drain so the error response can be read
+    throw e;
+  }
+}
+
+async function streamOut(op, args, actor, req, res) {
+  const sock = openStream(op, args, actor, 'out');
+  sock.end();
+  const { msg, rest } = await readReply(sock);
+  const h = msg.header || {};
+  const name = String(h.name || 'download').replace(/[^\x20-\x7e]|["\\]/g, '_');
+  const headers = {
+    'Content-Type': /^[a-z]+\/[a-z0-9.+-]+$/i.test(h.mime || '') ? h.mime : 'application/octet-stream',
+    'Content-Disposition': `attachment; filename="${name}"; filename*=UTF-8''${encodeURIComponent(String(h.name || 'download'))}`,
+    'Cache-Control': 'no-store',
+  };
+  if (Number.isFinite(h.size)) headers['Content-Length'] = String(h.size);
+  res.writeHead(200, headers);
+  if (rest.length) res.write(rest);
+  sock.pipe(res);
+  sock.resume();
+  sock.on('error', () => res.destroy());
+  res.on('close', () => sock.destroy());
+}
+
+// ---------- phpMyAdmin ----------
+// Proxies /3rdparty/phpMyAdmin/ to the internal phpMyAdmin (127.0.0.1:2090), signing in with a
+// temporary MySQL login that the agent creates for this session (the account's databases only;
+// all databases for WHM root). The panel's own cookies are never forwarded.
+const PMA = { host: '127.0.0.1', port: Number(process.env.CP_PMA_PORT || 2090) };
+async function pmaProxy(panel, req, res, p) {
+  const s = await getSession(req, panel);
+  if (!s) { res.writeHead(302, { Location: '/', 'Cache-Control': 'no-store' }); return res.end(); }
+  if (p === '/3rdparty/phpMyAdmin') { res.writeHead(302, { Location: '/3rdparty/phpMyAdmin/' }); return res.end(); }
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    const origin = req.headers.origin;
+    if (origin && new URL(origin).host !== req.headers.host) return send(res, 403, 'Cross-origin request refused');
+  }
+  if (!s.pma || s.pma.expires - Date.now() < 10 * 60 * 1000) {
+    s.pma = await call('mysql.pmaSession', {}, { ...s.actor, panel, ip: clientIp(req) });
+  }
+  const headers = { ...req.headers };
+  for (const h of Object.keys(headers)) if (/^x-cp-|^x-forwarded-|^forwarded$|^connection$|^upgrade$/i.test(h)) delete headers[h];
+  const ours = new Set(Object.values(PANELS).map((x) => x.cookie));
+  const jar = (req.headers.cookie || '').split(';').map((c) => c.trim()).filter((c) => c && !ours.has(c.split('=')[0]));
+  if (jar.length) headers.cookie = jar.join('; '); else delete headers.cookie;
+  headers['x-cp-pma-auth'] = Buffer.from(`${s.pma.user}:${s.pma.password}`).toString('base64');
+  if (!DEV) headers['x-cp-https'] = 'on';
+  // phpMyAdmin sends its own security headers; ours (strict CSP) would break it.
+  for (const h of ['Content-Security-Policy', 'X-Frame-Options']) res.removeHeader(h);
+  return new Promise((resolve) => {
+    const up = http.request({ ...PMA, method: req.method, path: req.url, headers }, (r) => {
+      const out = { ...r.headers };
+      delete out.connection; delete out['keep-alive']; delete out['transfer-encoding'];
+      res.writeHead(r.statusCode, out);
+      r.pipe(res);
+      r.on('end', resolve);
+    });
+    up.on('error', () => { if (!res.headersSent) send(res, 502, 'phpMyAdmin is not available on this server.'); resolve(); });
+    req.pipe(up);
+    res.on('close', () => up.destroy());
+  });
+}
+
+// WHM "Log in to cPanel": one-time token -> cPanel session.
+async function sso(req, res, url) {
+  const token = url.searchParams.get('token') || '';
+  try {
+    const r = await call('auth.sso.redeem', { token, ip: clientIp(req) });
+    dropSession(req, res, 'cpanel');
+    newSession(res, 'cpanel', { ...r.actor, panel: 'cpanel' });
+    res.writeHead(302, { Location: '/', 'Cache-Control': 'no-store', 'Set-Cookie': res.getHeader('Set-Cookie') });
+    res.end();
+  } catch (e) {
+    send(res, e.status || 401, 'This login link is invalid or has expired. Return to WHM and try again.');
+  }
+}
+
+function start() {
+  for (const [panel, cfg] of Object.entries(PANELS)) {
+    let server;
+    if (DEV) server = http.createServer(handler(panel));
+    else {
+      server = https.createServer({
+        key: fs.readFileSync(path.join(SSL_DIR, 'panel.key')),
+        cert: fs.readFileSync(path.join(SSL_DIR, 'panel.crt')),
+        minVersion: 'TLSv1.2',
+      }, handler(panel));
+    }
+    server.requestTimeout = 0; // long uploads and streams
+    server.headersTimeout = 30000;
+    server.listen(cfg.port, BIND, () => console.log(`[cp-web] ${panel.toUpperCase()} on ${DEV ? 'http' : 'https'}://${BIND}:${cfg.port}`));
+  }
+}
+
+if (require.main === module) start();
+module.exports = { start };

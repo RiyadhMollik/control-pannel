@@ -1,0 +1,190 @@
+'use strict';
+const crypto = require('crypto');
+const v = require('../../shared/validate');
+const totp = require('../../shared/totp');
+
+// ---------- passwords ----------
+function hashPassword(pw) {
+  const salt = crypto.randomBytes(16);
+  const hash = crypto.scryptSync(pw, salt, 64, { N: 16384, r: 8, p: 1 });
+  return `scrypt$${salt.toString('hex')}$${hash.toString('hex')}`;
+}
+function verifyPassword(pw, stored) {
+  if (!stored || typeof pw !== 'string') return false;
+  const [kind, saltHex, hashHex] = stored.split('$');
+  if (kind !== 'scrypt') return false;
+  const hash = crypto.scryptSync(pw, Buffer.from(saltHex, 'hex'), 64, { N: 16384, r: 8, p: 1 });
+  const expected = Buffer.from(hashHex, 'hex');
+  return expected.length === hash.length && crypto.timingSafeEqual(hash, expected);
+}
+const DUMMY = hashPassword(crypto.randomBytes(12).toString('hex'));
+
+// Password strength rule (WHM "Password Strength Configuration"): length + character classes.
+function checkStrength(store, pw) {
+  const minScore = store.setting('password_strength', 50);
+  const classes = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((re) => re.test(pw)).length;
+  const score = Math.min(100, pw.length * 4 + classes * 10 + (pw.length >= 12 ? 10 : 0));
+  if (pw.length < 8 || score < minScore) {
+    const e = new Error(`Password is too weak (strength ${score}, required ${minScore}). Use 12+ characters with upper and lower case, digits and symbols.`);
+    e.status = 400; e.field = 'password'; throw e;
+  }
+  return score;
+}
+
+// ---------- brute force protection (per IP) ----------
+const WINDOW = 15 * 60 * 1000;
+function blockedUntil(store, ip) {
+  if (!ip) return 0;
+  const r = store.get('SELECT blocked_until FROM login_failures WHERE ip = ?', ip);
+  return r && r.blocked_until > Date.now() ? r.blocked_until : 0;
+}
+function recordFailure(store, ip) {
+  if (!ip) return;
+  const now = Date.now();
+  const r = store.get('SELECT * FROM login_failures WHERE ip = ?', ip);
+  const max = store.setting('bruteforce_max_failures', 5);
+  if (!r || now - r.first > WINDOW) {
+    store.run('INSERT INTO login_failures (ip, count, first, blocked_until) VALUES (?,1,?,0) ON CONFLICT(ip) DO UPDATE SET count=1, first=excluded.first, blocked_until=0', ip, now);
+    return;
+  }
+  const count = r.count + 1;
+  // Exponential back-off once over the limit: 15 min, 30, 60… capped at 24 h.
+  const blocked = count >= max ? now + Math.min(WINDOW * 2 ** (count - max), 24 * 3600 * 1000) : 0;
+  store.run('UPDATE login_failures SET count = ?, blocked_until = ? WHERE ip = ?', count, blocked, ip);
+}
+function clearFailures(store, ip) { if (ip) store.run('DELETE FROM login_failures WHERE ip = ?', ip); }
+
+function adminActor(a) { return { kind: 'admin', name: a.username, role: a.role }; }
+function accountActor(a) { return { kind: 'account', name: a.username, role: 'account', domain: a.domain }; }
+
+const ops = {
+  // Install-time only (called by `cpd set-root-password` as root).
+  'auth.bootstrapRoot': {
+    role: 'root',
+    schema: v.obj({ password: v.password({ min: 8 }) }),
+    handler({ password }, { store }) {
+      const exists = store.get('SELECT username FROM admins WHERE username = ?', 'root');
+      if (exists) store.run('UPDATE admins SET password_hash = ? WHERE username = ?', hashPassword(password), 'root');
+      else store.run("INSERT INTO admins (username, password_hash, role, created) VALUES ('root', ?, 'root', ?)", hashPassword(password), Date.now());
+    },
+  },
+
+  'auth.login': {
+    role: 'public',
+    audit: false, // logged explicitly below
+    schema: v.obj({
+      panel: v.oneOf(['whm', 'cpanel']),
+      username: v.str({ min: 1, max: 64, lower: true }),
+      password: v.str({ min: 1, max: 256, trim: false }),
+      otp: v.optional(v.str({ re: /^\d{6}$/ })),
+      ip: v.optional(v.str({ max: 64 })),
+    }),
+    handler({ panel, username, password, otp, ip }, { store, audit, httpError }) {
+      const until = blockedUntil(store, ip);
+      if (until) throw httpError(429, `Too many failed logins from your IP. Try again after ${new Date(until).toUTCString()}.`);
+      let row; let actor;
+      if (panel === 'whm') {
+        row = store.get('SELECT * FROM admins WHERE username = ?', username);
+        actor = row && adminActor(row);
+      } else {
+        row = store.get('SELECT * FROM accounts WHERE username = ?', username);
+        actor = row && accountActor(row);
+      }
+      const ok = verifyPassword(password, row ? row.password_hash : DUMMY) && !!row;
+      if (!ok) {
+        recordFailure(store, ip);
+        store.run('INSERT INTO audit (time, actor, panel, ip, op, target, ok) VALUES (?,?,?,?,?,?,0)', Date.now(), `${panel}:${username}`, panel, ip || null, 'auth.login', username);
+        throw httpError(401, 'The login is invalid.');
+      }
+      if (row.totp_secret) {
+        if (!otp) return { needOtp: true };
+        if (!totp.verify(row.totp_secret, otp)) { recordFailure(store, ip); throw httpError(401, 'The security code is invalid.'); }
+      }
+      if (panel === 'cpanel' && row.suspended) throw httpError(403, `This account is suspended${row.suspend_reason ? `: ${row.suspend_reason}` : ''}.`);
+      clearFailures(store, ip);
+      const table = panel === 'whm' ? 'admins' : 'accounts';
+      const prev = { lastLogin: row.last_login, lastIp: row.last_ip };
+      store.run(`UPDATE ${table} SET last_login = ?, last_ip = ? WHERE username = ?`, Date.now(), ip || null, username);
+      void audit;
+      store.run('INSERT INTO audit (time, actor, panel, ip, op, target, ok) VALUES (?,?,?,?,?,?,1)', Date.now(), `${actor.kind}:${username}`, panel, ip || null, 'auth.login', username);
+      return { actor, ...prev };
+    },
+  },
+
+  // WHM "Log in to cPanel": a 60-second single-use token.
+  'auth.sso.create': {
+    role: 'admin',
+    schema: v.obj({ account: v.str({ re: v.RE.username }) }),
+    target: (a) => a.account,
+    handler({ account }, { store, actor, httpError }) {
+      const acct = store.get('SELECT username, owner FROM accounts WHERE username = ?', account);
+      if (!acct) throw httpError(404, 'No such account');
+      if (actor.role !== 'root' && acct.owner !== actor.name) throw httpError(403, 'Not your account');
+      const token = crypto.randomBytes(32).toString('hex');
+      store.run('DELETE FROM sso_tokens WHERE expires < ?', Date.now());
+      store.run('INSERT INTO sso_tokens (token, account, issued_by, expires) VALUES (?,?,?,?)', token, account, actor.name, Date.now() + 60 * 1000);
+      return { token };
+    },
+  },
+  'auth.sso.redeem': {
+    role: 'public',
+    audit: false,
+    schema: v.obj({ token: v.str({ re: /^[a-f0-9]{64}$/ }), ip: v.optional(v.str({ max: 64 })) }),
+    handler({ token, ip }, { store, httpError }) {
+      const t = store.get('SELECT * FROM sso_tokens WHERE token = ?', token);
+      store.run('DELETE FROM sso_tokens WHERE token = ?', token);
+      if (!t || t.expires < Date.now()) throw httpError(401, 'This login link has expired.');
+      const a = store.get('SELECT * FROM accounts WHERE username = ?', t.account);
+      if (!a) throw httpError(404, 'No such account');
+      store.run('INSERT INTO audit (time, actor, panel, ip, op, target, ok) VALUES (?,?,?,?,?,?,1)', Date.now(), `admin:${t.issued_by}`, 'cpanel', ip || null, 'auth.sso.redeem', a.username);
+      return { actor: { ...accountActor(a), via: t.issued_by } };
+    },
+  },
+
+  // Re-check a session's actor still exists and is allowed (called on every web request, cached briefly).
+  'auth.check': {
+    role: 'any', read: true,
+    schema: v.obj({}),
+    handler(_, { store, actor, httpError }) {
+      if (actor.kind === 'admin') {
+        const a = store.get('SELECT username, role FROM admins WHERE username = ?', actor.name);
+        if (!a) throw httpError(401, 'Account removed');
+        return adminActor(a);
+      }
+      const a = store.get('SELECT username, domain, suspended FROM accounts WHERE username = ?', actor.name);
+      if (!a) throw httpError(401, 'Account removed');
+      if (a.suspended && !actor.via) throw httpError(403, 'Account suspended');
+      return { ...accountActor(a), via: actor.via };
+    },
+  },
+
+  'auth.changePassword': {
+    role: 'any',
+    schema: v.obj({ current: v.str({ min: 1, max: 256, trim: false }), password: v.password() }),
+    async handler({ current, password }, ctx) {
+      const { store, actor, httpError } = ctx;
+      const table = actor.kind === 'admin' ? 'admins' : 'accounts';
+      const row = store.get(`SELECT password_hash FROM ${table} WHERE username = ?`, actor.name);
+      if (!row || !verifyPassword(current, row.password_hash)) throw httpError(400, 'The current password is wrong.');
+      checkStrength(store, password);
+      store.run(`UPDATE ${table} SET password_hash = ? WHERE username = ?`, hashPassword(password), actor.name);
+      if (actor.kind === 'account') await require('./accounts').setSystemPassword(actor.name, password, ctx);
+    },
+  },
+
+  'auth.failures': {
+    role: 'root', read: true,
+    schema: v.obj({}),
+    handler(_, { store }) {
+      return { failures: store.all('SELECT * FROM login_failures ORDER BY first DESC LIMIT 500'), maxFailures: store.setting('bruteforce_max_failures', 5) };
+    },
+  },
+  'auth.unblock': {
+    role: 'root',
+    schema: v.obj({ ip: v.str({ max: 64, min: 1 }) }),
+    target: (a) => a.ip,
+    handler({ ip }, { store }) { clearFailures(store, ip); },
+  },
+};
+
+module.exports = { ops, hashPassword, verifyPassword, checkStrength };
