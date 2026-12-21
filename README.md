@@ -105,4 +105,4 @@ Found a security problem? Please don't open a public issue. See [SECURITY.md](SE
 
 ## License
 
-_The license is still to be chosen by the maintainer._ Until a `LICENSE` file is added, all rights are reserved.
+control-pannel is released under the [MIT License](LICENSE).
