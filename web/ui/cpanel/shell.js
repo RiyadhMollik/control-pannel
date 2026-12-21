@@ -1,5 +1,5 @@
 'use strict';
-// cPanel layout: header with tool search, narrow icon nav, home page of grouped tool tiles with an
+// Hosting panel layout: header with tool search, narrow icon nav, home page of grouped tool tiles with an
 // info/statistics column. Tools switched off for the account's package are not shown.
 (function () {
   const { $, $$, esc, html, icon } = CP;
@@ -17,10 +17,10 @@
     document.body.append(html(`<div>
       <header class="pn-top">
         <a class="brand" href="#/home"><span class="logo sm">${esc(branding.short || 'CP')}</span></a>
-        <span class="brand-name">${esc(branding.name)}</span>
+        <span class="brand-name">${esc(branding.name)} <b>Panel</b></span>
         <div class="search-top">${icon('search')}<input type="search" id="tool-search" placeholder="Search Tools ( / )"></div>
         <div class="top-right">
-          ${session.actor.via ? `<span class="badge warn">via WHM (${esc(session.actor.via)})</span>` : ''}
+          ${session.actor.via ? `<span class="badge warn">via admin (${esc(session.actor.via)})</span>` : ''}
           <a class="top-btn" href="#/password_security">${icon('user')} ${esc(acct.username)}</a>
           <button class="top-btn" id="logout">${icon('logout')} Log out</button>
         </div>

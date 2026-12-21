@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Installs the control panel (WHM + cPanel style) on a fresh Ubuntu 24.04 server. Run as root.
+# Installs the control panel (admin panel + hosting panel) on a fresh Ubuntu 24.04 server. Run as root.
 # Safe to run again: it updates the code and config, and keeps accounts and data.
 #
 #   sudo ./install.sh
 #
 # Options (environment):
-#   CP_ROOT_PASSWORD   set the WHM root password without prompting (automation/tests)
+#   CP_ROOT_PASSWORD   set the admin root password without prompting (automation/tests)
 #   CP_NODE            path to a node binary (v22.13+) to use instead of downloading one
 #   CP_SKIP_APT=1      skip package installation (already installed)
 set -euo pipefail
@@ -292,7 +292,7 @@ WantedBy=multi-user.target
 EOF
 cat > /etc/systemd/system/cp-web.service <<EOF
 [Unit]
-Description=Control panel web interface (WHM :2087, cPanel :2083)
+Description=Control panel web interface (admin :2087, hosting :2083)
 After=network.target cpd.service
 Wants=cpd.service
 
@@ -344,13 +344,13 @@ systemctl restart cpd
 sleep 1
 systemctl restart cp-web
 
-# ---------------------------------------------------------------- WHM root password
+# ---------------------------------------------------------------- admin root password
 if ! "$NODE" "$PREFIX/app/agent/cpd.js" has-root; then
-  say "Set the WHM root password"
+  say "Set the admin root password"
   if [ -n "${CP_ROOT_PASSWORD:-}" ]; then PW="$CP_ROOT_PASSWORD"
   else
     while :; do
-      read -rsp "WHM root password: " PW; echo
+      read -rsp "Admin root password: " PW; echo
       read -rsp "Again: " PW2; echo
       [ "$PW" = "$PW2" ] && [ ${#PW} -ge 8 ] && break
       echo "Passwords must match and be at least 8 characters."
@@ -369,6 +369,6 @@ fi
 
 IP=$(hostname -I 2>/dev/null | awk '{print $1}')
 say "Done."
-echo "  WHM:    https://${IP:-SERVER-IP}:2087   (user: root)"
-echo "  cPanel: https://${IP:-SERVER-IP}:2083"
+echo "  Admin panel:   https://${IP:-SERVER-IP}:2087   (user: root)"
+echo "  Hosting panel: https://${IP:-SERVER-IP}:2083"
 echo "  The certificate is self-signed until you set a hostname with a real certificate."

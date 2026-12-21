@@ -1,5 +1,5 @@
 'use strict';
-// Zone Editor (cPanel) and DNS Functions (WHM): zones, records, the zone template, nameservers.
+// Zone Editor (hosting panel) and DNS Functions (admin panel): zones, records, the zone template, nameservers.
 const v = require('../../shared/validate');
 const dns = require('../lib/dns');
 
@@ -7,7 +7,7 @@ const zoneS = v.str({ re: v.RE.domain, lower: true });
 const recS = { name: v.str({ max: 253, lower: true }), ttl: v.optional(v.int({ min: 60, max: 604800 }), dns.DEFAULT_TTL), type: v.oneOf(dns.TYPES), value: v.str({ max: 4000, trim: false }) };
 
 async function need(ctx) { if (!(await dns.available())) throw ctx.httpError(503, 'The DNS server (BIND) is not installed on this server'); }
-// Who may manage a zone: its account (cPanel), root, or the reseller that owns the account (WHM).
+// Who may manage a zone: its account (hosting panel), root, or the reseller that owns the account (admin panel).
 function zoneFor(ctx, zone) {
   const z = ctx.store.get('SELECT * FROM dns_zones WHERE zone = ?', zone);
   if (!z) throw ctx.httpError(404, `No DNS zone for ${zone}`);
@@ -68,7 +68,7 @@ const acc = recordOps('account', 'zone_editor');
 const adm = recordOps('admin');
 
 const ops = {
-  // ---------------------------------------------------------------- cPanel Zone Editor
+  // ---------------------------------------------------------------- Hosting panel Zone Editor
   'dns.myZones': {
     role: 'account', feature: 'zone_editor', read: true,
     schema: v.obj({}),
@@ -78,7 +78,7 @@ const ops = {
   },
   'dns.records': acc.records, 'dns.add': acc.add, 'dns.edit': acc.edit, 'dns.delete': acc.delete,
 
-  // ---------------------------------------------------------------- WHM DNS Functions
+  // ---------------------------------------------------------------- Admin panel DNS Functions
   'dns.zones': {
     role: 'admin', read: true,
     schema: v.obj({}),

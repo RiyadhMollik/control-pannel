@@ -1,5 +1,5 @@
 'use strict';
-// cPanel Files: File Manager (with editor and uploads), Images, Directory Privacy, Disk Usage.
+// Hosting panel Files: File Manager (with editor and uploads), Images, Directory Privacy, Disk Usage.
 (function () {
   const { $, $$, esc, html, rpc, icon } = CP;
   const join = (dir, name) => `${dir === '/' ? '' : dir}/${name}`;

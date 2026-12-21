@@ -44,7 +44,7 @@ function primaryIp() {
 }
 
 // ---------- services ----------
-// The fixed set of services WHM can show and restart. Never a free-form unit name.
+// The fixed set of services the admin panel can show and restart. Never a free-form unit name.
 const SERVICES = {
   nginx: { label: 'nginx (web front end)', unit: 'nginx' },
   apache: { label: 'Apache (PHP back end)', unit: 'apache2' },

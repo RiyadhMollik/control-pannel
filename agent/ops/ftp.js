@@ -1,7 +1,7 @@
 'use strict';
 // FTP Accounts and FTP Connections (Pure-FTPd). Each FTP account is a Pure-FTPd virtual user that
 // maps onto the hosting account's own uid/gid and is locked into a folder of its home directory.
-// The account's main login (its username + cPanel password) uses system authentication.
+// The account's main login (its username + account password) uses system authentication.
 const fs = require('fs');
 const path = require('path');
 const v = require('../../shared/validate');
@@ -62,7 +62,7 @@ const ops = {
       const accounts = ctx.store.all('SELECT login, dir, quota_mb, created FROM ftp_accounts WHERE account = ? ORDER BY login', ctx.actor.name);
       return {
         installed: await installed(), server: require('./system').primaryIp(), port: 21,
-        main: { login: ctx.actor.name, dir: '/', note: 'Your main account login uses your cPanel password.' },
+        main: { login: ctx.actor.name, dir: '/', note: 'Your main account login uses your account password.' },
         accounts, domains: domainsOf(ctx.store, ctx.actor.name), limit: limits.ftp_accounts,
       };
     },

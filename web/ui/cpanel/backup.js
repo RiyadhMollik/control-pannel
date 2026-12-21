@@ -1,12 +1,12 @@
 'use strict';
-// cPanel Backup and Backup Wizard.
+// Hosting panel Backup and Backup Wizard.
 (function () {
   const { $, esc, html, rpc, icon } = CP;
 
   // Shared pieces, used by both pages.
   function fullPanel(sum) {
     const p = html(`<div class="panel"><div class="ph">Full Backup</div><div class="pb">
-      <p>A full backup holds your home directory, databases and account settings. It cannot be restored here: ask your hosting provider, who can restore it in WHM.</p>
+      <p>A full backup holds your home directory, databases and account settings. It cannot be restored here: ask your hosting provider, who can restore it in the admin panel.</p>
       <div class="btn-row"><button class="btn primary">Generate a Full Backup</button></div>
       <p class="small muted">The backup is saved in your home directory, where it counts towards your disk quota.</p>
       <div class="list"></div></div></div>`);

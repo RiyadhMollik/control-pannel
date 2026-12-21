@@ -1,4 +1,4 @@
-/* Shared design system for WHM and cPanel. Layout modelled on the familiar hosting-panel
+/* Shared design system for the admin and hosting panels. Layout modelled on the familiar hosting-panel
    structure (dark header, tool tree / tile home, info sidebar); our own colours and icons. */
 :root {
   --accent: #ff6c2c; --accent-dark: #e2561a;
@@ -146,7 +146,7 @@ table.t .empty { text-align: center; color: var(--muted); padding: 28px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .loading { padding: 40px; text-align: center; color: var(--muted); }
 
-/* =================== WHM shell =================== */
+/* =================== Admin panel shell =================== */
 .whm-top { height: 52px; background: var(--header); color: var(--header-text); display: flex; align-items: center; padding: 0 14px; gap: 12px; position: sticky; top: 0; z-index: 20; }
 .whm-top .brand { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 300; color: #fff; }
 .whm-top .brand b { font-weight: 600; }
@@ -189,7 +189,7 @@ table.t .empty { text-align: center; color: var(--muted); padding: 28px; }
 .stat-card .l { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .4px; }
 .stat-card .meter { margin-top: 8px; }
 
-/* =================== cPanel shell =================== */
+/* =================== Hosting panel shell =================== */
 .pn-top { height: 56px; background: var(--header); color: var(--header-text); display: flex; align-items: center; padding: 0 16px 0 0; gap: 14px; position: sticky; top: 0; z-index: 20; }
 .pn-top .brand { width: 64px; display: flex; justify-content: center; }
 .pn-top .brand-name { font-size: 17px; font-weight: 300; color: #fff; }

@@ -137,4 +137,4 @@ data/                config + users, app registry, my.cnf, vhosts, audit and bac
 
 ## Not included
 
-Email, DNS and FTP servers. cPanel bundles these, but each is a large system of its own.
+Email, DNS and FTP servers. Commercial hosting panels bundle these, but each is a large system of its own.

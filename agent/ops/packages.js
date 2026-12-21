@@ -144,8 +144,8 @@ const ops = {
     handler({ username, create, password, email, limits }, { store, httpError }) {
       const existing = store.get('SELECT * FROM admins WHERE username = ?', username);
       if (create) {
-        if (existing) throw httpError(409, 'That name is already used by a WHM login');
-        if (store.get('SELECT username FROM accounts WHERE username = ?', username)) throw httpError(409, 'That name is already a cPanel account');
+        if (existing) throw httpError(409, 'That name is already used by an admin panel login');
+        if (store.get('SELECT username FROM accounts WHERE username = ?', username)) throw httpError(409, 'That name is already a hosting account');
         if (!password) throw httpError(400, 'A password is required');
         checkStrength(store, password);
         store.run("INSERT INTO admins (username, password_hash, role, email, limits, created) VALUES (?,?,'reseller',?,?,?)", username, hashPassword(password), email, JSON.stringify(limits), Date.now());

@@ -1,5 +1,5 @@
 'use strict';
-// WHM: SQL Services (MySQL Overview, phpMyAdmin, Show MySQL Processes) and Backup (Configuration, Restoration).
+// Admin panel: SQL Services (MySQL Overview, phpMyAdmin, Show MySQL Processes) and Backup (Configuration, Restoration).
 (function () {
   const { $, esc, html, rpc, icon } = CP;
 

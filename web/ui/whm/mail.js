@@ -1,5 +1,5 @@
 'use strict';
-// WHM Email: Mail Queue Manager, Mail Delivery Reports, Mail Configuration.
+// Admin panel Email: Mail Queue Manager, Mail Delivery Reports, Mail Configuration.
 (function () {
   const { $, esc, html, rpc, icon } = CP;
   const STATUS = { sent: 'ok', deferred: 'warn', bounced: 'err', rejected: 'err' };

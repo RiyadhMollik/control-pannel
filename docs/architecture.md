@@ -1,11 +1,11 @@
-# Control Panel: WHM-style server admin + cPanel-style hosting panel
+# Devtosoft Admin and Devtosoft Panel: architecture
 
 A multi-account hosting control panel for Ubuntu 24.04 servers.
 
-- **WHM** runs on port **2087**. Root and resellers use it to create and manage hosting accounts, packages and the server.
-- **cPanel** runs on port **2083**. Each hosting account logs in here to manage its own sites.
+- **Devtosoft Admin** (the admin panel) runs on port **2087**. Root and resellers use it to create and manage hosting accounts, packages and the server.
+- **Devtosoft Panel** (the hosting panel) runs on port **2083**. Each hosting account logs in here to manage its own sites.
 
-The layout and workflows follow the familiar hosting-panel design: a searchable tool tree in WHM; in cPanel, a home page of tool tiles with a General Information and Statistics column. The name, logo, icons and colours are our own, and the name and colours can be changed in WHM » Branding.
+The layout and workflows follow the familiar hosting-panel design: a searchable tool tree in the admin panel; in the hosting panel, a home page of tool tiles with a General Information and Statistics column. The name, logo, icons and colours are our own, and the name and colours can be changed in the admin panel under Branding.
 
 > The earlier single-user panel (`server.js`, `modules/`, `public/`) is still in this folder and still runs as your
 > user service on 127.0.0.1:2083. The new panel lives in `agent/`, `web/`, `shared/`, `templates/`.
@@ -13,7 +13,7 @@ The layout and workflows follow the familiar hosting-panel design: a searchable 
 ## Architecture
 
 ```
- browser ── https :2087 (WHM) / :2083 (cPanel)
+ browser ── https :2087 (admin panel) / :2083 (hosting panel)
                │
           cp-web   (Node, user cp-panel, never root; sessions, CSRF, static UI)
                │   JSON over /run/cp/agent.sock  (root:cp-panel 0660)
@@ -40,7 +40,7 @@ The installer:
 - installs nginx, Apache, PHP-FPM and MySQL
 - creates the `cp-panel` user and a self-signed panel certificate
 - installs and starts the `cpd` and `cp-web` services
-- asks for the WHM root password
+- asks for the admin root password
 
 Running it again updates the panel and keeps all data. `sudo ./uninstall.sh [--purge]` removes the panel but leaves accounts and sites working.
 
@@ -58,18 +58,18 @@ scripts/dev-vm.sh destroy
 ```
 
 The ports are only reachable from this machine:
-- WHM: https://127.0.0.1:12087
-- cPanel: https://127.0.0.1:12083
+- Admin panel: https://127.0.0.1:12087
+- Hosting panel: https://127.0.0.1:12083
 - sites over HTTP: http://127.0.0.1:18080, sending a `Host:` header for the site you want
 
 ## Status
 
 | Phase | Contents | State |
 |---|---|---|
-| 0 | Agent, store, web service, login, design system, WHM and cPanel shells, installer, test server | built |
-| 1 | Packages, Feature Manager, accounts (create, modify, password, quota, suspend, terminate), resellers, log in to cPanel, Basic Setup, Branding, brute-force and password-strength settings, services, processes, audit log, cPanel preferences | built |
-| 2 | File Manager (editor, upload/download, archives, permissions, trash), Images, Directory Privacy, Disk Usage, FTP accounts and connections (Pure-FTPd), Backup and Backup Wizard, WHM Backup Configuration and Restoration, Git with .cpanel.yml deploys, MySQL Databases, Database Wizard, Remote MySQL, phpMyAdmin single sign-on, WHM MySQL Overview and Processes | built |
-| 3 | Domains (addon, sub, alias), Redirects, Zone Editor, Site Publisher, Hotlink Protection, Indexes, Error Pages, MIME Types, SSL/TLS (keys, CSRs, certificates, install), SSL/TLS Status and AutoSSL (certbot), WHM DNS Zone Manager, Add/Delete Zone, Zone Templates, Nameserver Selection, Manage AutoSSL, Manage SSL Hosts | built |
+| 0 | Agent, store, web service, login, design system, admin and hosting panel shells, installer, test server | built |
+| 1 | Packages, Feature Manager, accounts (create, modify, password, quota, suspend, terminate), resellers, log in to the hosting panel, Basic Setup, Branding, brute-force and password-strength settings, services, processes, audit log, hosting panel preferences | built |
+| 2 | File Manager (editor, upload/download, archives, permissions, trash), Images, Directory Privacy, Disk Usage, FTP accounts and connections (Pure-FTPd), Backup and Backup Wizard, Admin panel Backup Configuration and Restoration, Git with .cpanel.yml deploys, MySQL Databases, Database Wizard, Remote MySQL, phpMyAdmin single sign-on, Admin panel MySQL Overview and Processes | built |
+| 3 | Domains (addon, sub, alias), Redirects, Zone Editor, Site Publisher, Hotlink Protection, Indexes, Error Pages, MIME Types, SSL/TLS (keys, CSRs, certificates, install), SSL/TLS Status and AutoSSL (certbot), Admin panel DNS Zone Manager, Add/Delete Zone, Zone Templates, Nameserver Selection, Manage AutoSSL, Manage SSL Hosts | built |
 | 4 | Email (Postfix, Dovecot, DKIM, spam filtering, Roundcube) | built |
 | 5 | Metrics, Leech Protection, SSH keys, IP blocker, two-factor, API tokens, ModSecurity, ClamAV, firewall | planned |
 | 6 | MultiPHP, Site Software, Node.js and Python apps, Terminal, Cron, Track DNS, User Manager, Tweak Settings | planned |
@@ -80,7 +80,7 @@ Tools from later phases appear in menus marked as not yet available.
 - File operations run in `agent/helper/userop.js`, spawned with the account's own uid/gid. Every path is resolved with realpath and must stay inside the home directory, so symlinks cannot escape it.
 - Uploads and downloads stream over a separate agent connection (`/api/stream/<op>`). The agent checks the direction of each op.
 - SQL restores run as a temporary MySQL user that can reach only the target database.
-- phpMyAdmin runs on an internal nginx (127.0.0.1:2090) with its own PHP-FPM pool. The panel proxies `/3rdparty/phpMyAdmin/` and signs in with a two-hour `cpses_` MySQL user, limited to the account's databases (all databases for WHM root). These users are removed on expiry, suspend and terminate.
+- phpMyAdmin runs on an internal nginx (127.0.0.1:2090) with its own PHP-FPM pool. The panel proxies `/3rdparty/phpMyAdmin/` and signs in with a two-hour `cpses_` MySQL user, limited to the account's databases (all databases for the admin root). These users are removed on expiry, suspend and terminate.
 - FTP users are Pure-FTPd virtual users mapped to the account's uid and jailed in their folder. The user database is regenerated on every change and on suspend, so suspended accounts cannot log in.
 - Git clones may use only https, http, ssh and git transports.
 
@@ -105,5 +105,5 @@ Tools from later phases appear in menus marked as not yet available.
 ```bash
 cpd ops                                   # list operations and who may call them
 cpd call accounts.list '{}'               # call an operation as root
-echo 'newpass' | cpd set-root-password    # reset the WHM root password
+echo 'newpass' | cpd set-root-password    # reset the admin root password
 ```

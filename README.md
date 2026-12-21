@@ -4,8 +4,10 @@ A self-hosted web hosting control panel for Ubuntu servers, written in plain Nod
 
 It has two parts:
 
-- **Server admin panel** (port **2087**, WHM-style): root and resellers create hosting accounts and packages and manage the server.
-- **Hosting panel** (port **2083**, cPanel-style): each hosting account manages its own files, databases, domains, SSL and email.
+- **Devtosoft Admin** (port **2087**, the server admin panel, WHM-style): root and resellers create hosting accounts and packages and manage the server.
+- **Devtosoft Panel** (port **2083**, the hosting panel, cPanel-style): each hosting account manages its own files, databases, domains, SSL and email.
+
+Devtosoft is the default product name. Server owners can change the name and colours in the admin panel under Branding.
 
 Every hosting account is a real Linux user with its own home folder, PHP-FPM pool and MySQL user. A small root agent (`cpd`) does the privileged work through a fixed, schema-checked list of operations, and the web service never runs as root.
 
@@ -25,7 +27,7 @@ Every hosting account is a real Linux user with its own home folder, PHP-FPM poo
 | SSL | Keys, CSRs, certificates, install, AutoSSL with certbot |
 | Email | Postfix, Dovecot, DKIM, SpamAssassin, Sieve filters, autoresponders, Roundcube webmail |
 
-Planned: metrics, SSH keys, IP blocker, two-factor login, API tokens, ModSecurity, ClamAV, firewall, MultiPHP, Node.js and Python apps, terminal and cron. See the roadmap in [README-WHM.md](README-WHM.md#status).
+Planned: metrics, SSH keys, IP blocker, two-factor login, API tokens, ModSecurity, ClamAV, firewall, MultiPHP, Node.js and Python apps, terminal and cron. See the roadmap in [docs/architecture.md](docs/architecture.md#status).
 
 ## Architecture
 
@@ -49,7 +51,7 @@ Planned: metrics, SSH keys, IP blocker, two-factor login, API tokens, ModSecurit
 | `scripts/` | Development test server (Docker) and helper scripts |
 | `server.js`, `lib/`, `modules/`, `public/` | The earlier single-user panel, documented in [docs/legacy-panel.md](docs/legacy-panel.md) |
 
-More detail, including how each phase keeps accounts isolated, is in [README-WHM.md](README-WHM.md).
+More detail, including how each phase keeps accounts isolated, is in [docs/architecture.md](docs/architecture.md).
 
 ## Requirements
 
@@ -67,7 +69,7 @@ cd control-pannel
 sudo ./install.sh
 ```
 
-Then open `https://SERVER-IP:2087` and log in as `root` with the password you chose during install. Running `install.sh` again updates the panel and keeps your data. `sudo ./uninstall.sh [--purge]` removes it.
+Then open Devtosoft Admin at `https://SERVER-IP:2087` and log in as `root` with the password you chose during install. Running `install.sh` again updates the panel and keeps your data. `sudo ./uninstall.sh [--purge]` removes it.
 
 ## Develop locally
 
@@ -106,3 +108,5 @@ Found a security problem? Please don't open a public issue. See [SECURITY.md](SE
 ## License
 
 control-pannel is released under the [MIT License](LICENSE).
+
+cPanel and WHM are trademarks of cPanel, L.L.C. This project is not affiliated with or endorsed by cPanel, L.L.C.

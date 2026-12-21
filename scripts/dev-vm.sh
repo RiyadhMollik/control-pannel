@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Test server for development: an Ubuntu 24.04 container with systemd (this machine has no KVM,
-# so a container replaces the Multipass VM). Ports: WHM 12087, cPanel 12083, HTTP 18080.
+# so a container replaces the Multipass VM). Ports: admin 12087, hosting 12083, HTTP 18080.
 #   scripts/dev-vm.sh up        build + start the container and run install.sh in it
 #   scripts/dev-vm.sh install   copy the current code in and re-run install.sh
 #   scripts/dev-vm.sh shell     root shell in the container

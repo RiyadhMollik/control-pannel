@@ -1,11 +1,11 @@
 'use strict';
-// cPanel Preferences: Password & Security, Contact Information, Change Style.
+// Hosting panel Preferences: Password & Security, Contact Information, Change Style.
 (function () {
   const { $, esc, html, rpc } = CP;
 
   CP.views.password_security = async (root) => {
     const f = html(`<form class="panel"><div class="ph">Change Password</div><div class="pb">
-      <p class="small muted">This changes your cPanel password, and also the password for FTP, SSH and your main MySQL user.</p>
+      <p class="small muted">This changes your account password, and also the password for FTP, SSH and your main MySQL user.</p>
       <label class="f"><span>Old Password</span><input type="password" name="current" autocomplete="current-password"></label>
       <div class="pw"></div>
       <div class="btn-row"><button class="btn primary" type="submit">Change your password now!</button></div></div></form>`);

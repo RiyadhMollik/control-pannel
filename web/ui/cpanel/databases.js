@@ -1,5 +1,5 @@
 'use strict';
-// cPanel Databases: MySQL Databases, MySQL Database Wizard, Remote MySQL, phpMyAdmin.
+// Hosting panel Databases: MySQL Databases, MySQL Database Wizard, Remote MySQL, phpMyAdmin.
 (function () {
   const { $, $$, esc, html, rpc, icon } = CP;
 

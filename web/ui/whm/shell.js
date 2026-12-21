@@ -1,5 +1,5 @@
 'use strict';
-// WHM layout: dark header, searchable function tree on the left, page area on the right.
+// Admin panel layout: dark header, searchable function tree on the left, page area on the right.
 (function () {
   const { $, $$, esc, html, icon } = CP;
   const WHM = window.CP_FEATURES.WHM;
@@ -17,7 +17,7 @@
     document.body.innerHTML = '';
     document.body.append(html(`<div>
       <header class="whm-top">
-        <a class="brand" href="#/home"><span class="logo sm">${esc(branding.short || 'CP')}</span><span>${esc(branding.name)} <b>WHM</b></span></a>
+        <a class="brand" href="#/home"><span class="logo sm">${esc(branding.short || 'CP')}</span><span>${esc(branding.name)} <b>Admin</b></span></a>
         <span class="tag">${esc(actor.role === 'root' ? 'ROOT' : 'RESELLER')}</span>
         <div class="top-right">
           <span class="top-btn">${icon('user')} ${esc(actor.name)}</span>

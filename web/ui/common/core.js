@@ -1,5 +1,5 @@
 'use strict';
-// Core browser helpers shared by WHM and cPanel. No inline scripts or styles (strict CSP).
+// Core browser helpers shared by the admin and hosting panels. No inline scripts or styles (strict CSP).
 (function () {
   const CP = window.CP = window.CP || {};
   CP.views = {}; CP.timers = [];

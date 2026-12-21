@@ -19,7 +19,7 @@ function verifyPassword(pw, stored) {
 }
 const DUMMY = hashPassword(crypto.randomBytes(12).toString('hex'));
 
-// Password strength rule (WHM "Password Strength Configuration"): length + character classes.
+// Password strength rule (Admin panel "Password Strength Configuration"): length + character classes.
 function checkStrength(store, pw) {
   const minScore = store.setting('password_strength', 50);
   const classes = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((re) => re.test(pw)).length;
@@ -111,7 +111,7 @@ const ops = {
     },
   },
 
-  // WHM "Log in to cPanel": a 60-second single-use token.
+  // Admin panel "Log in to Hosting Panel": a 60-second single-use token.
   'auth.sso.create': {
     role: 'admin',
     schema: v.obj({ account: v.str({ re: v.RE.username }) }),
