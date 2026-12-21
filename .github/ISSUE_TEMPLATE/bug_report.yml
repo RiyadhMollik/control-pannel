@@ -1,0 +1,52 @@
+name: Bug report
+description: Something in the panel or installer doesn't work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please don't report security problems here; see SECURITY.md.
+        Remove real domain names, IP addresses and passwords from anything you paste.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part?
+      options:
+        - Admin panel (port 2087)
+        - Hosting panel (port 2083)
+        - Agent (cpd)
+        - Installer / uninstaller
+        - Legacy single-user panel (server.js)
+        - Docs
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Log in to the hosting panel as a test account
+        2. Open File Manager
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: env
+    attributes:
+      label: Environment
+      description: Ubuntu version, Node.js version (node --version), commit or date of your checkout, and whether you used the dev container.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant output from `journalctl -u cpd -u cp-web` or the browser console.
+      render: text
