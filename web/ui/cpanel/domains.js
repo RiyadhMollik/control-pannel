@@ -1,5 +1,5 @@
 'use strict';
-// cPanel Domains group (Domains, Subdomains, Aliases, Redirects, Zone Editor, Site Publisher) and the
+// Hosting panel Domains group (Domains, Subdomains, Aliases, Redirects, Zone Editor, Site Publisher) and the
 // .htaccess tools (Hotlink Protection, Indexes, Error Pages, MIME Types).
 (function () {
   const { $, esc, html, rpc, icon } = CP;

@@ -1,6 +1,6 @@
 'use strict';
-// SSL/TLS (keys, CSRs, certificates, install), SSL/TLS Status and AutoSSL (cPanel); Manage AutoSSL and
-// Manage SSL Hosts (WHM). AutoSSL uses certbot against Let's Encrypt (or another ACME server).
+// SSL/TLS (keys, CSRs, certificates, install), SSL/TLS Status and AutoSSL (hosting panel); Manage AutoSSL and
+// Manage SSL Hosts (admin panel). AutoSSL uses certbot against Let's Encrypt (or another ACME server).
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -149,7 +149,7 @@ async function autosslRun(store, accountsList, label) {
 }
 
 const ops = {
-  // ---------------------------------------------------------------- cPanel SSL/TLS
+  // ---------------------------------------------------------------- Hosting panel SSL/TLS
   'ssl.overview': {
     role: 'account', feature: 'ssl_tls', read: true,
     schema: v.obj({}),
@@ -261,7 +261,7 @@ const ops = {
     async handler({ domain }, ctx) { myDomain(ctx, domain); await uninstall(ctx.store, ctx.actor.name, domain); },
   },
 
-  // ---------------------------------------------------------------- cPanel SSL/TLS Status (AutoSSL)
+  // ---------------------------------------------------------------- Hosting panel SSL/TLS Status (AutoSSL)
   'ssl.status': {
     role: 'account', feature: 'ssl_status', read: true,
     schema: v.obj({}),
@@ -301,7 +301,7 @@ const ops = {
     },
   },
 
-  // ---------------------------------------------------------------- WHM
+  // ---------------------------------------------------------------- Admin panel
   'autossl.config': {
     role: 'root', read: true,
     schema: v.obj({}),

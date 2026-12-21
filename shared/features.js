@@ -1,5 +1,5 @@
 'use strict';
-// Catalog of every cPanel tool and WHM function. Drives the cPanel home tiles, the WHM menu tree,
+// Catalog of every hosting panel tool and admin panel function. Drives the hosting panel home tiles, the admin panel menu tree,
 // search, and the Feature Manager. `phase` = the build phase that implements it (UI marks later ones
 // as "coming soon"). Loaded by Node (agent, web) and by the browser (as window.CP_FEATURES).
 (function (root) {
@@ -83,10 +83,10 @@
     ['user_manager', 'User Manager', 'preferences', 'users', 6, 'sub accounts'],
   ];
 
-  // WHM menu: [category, [ [id, title, phase, keywords, rootOnly] ... ]]
+  // Admin panel menu: [category, [ [id, title, phase, keywords, rootOnly] ... ]]
   const WHM = [
     ['Server Configuration', [
-      ['basic_setup', 'Basic WebHost Manager® Setup', 1, 'hostname nameservers contact ip', true],
+      ['basic_setup', 'Basic Setup', 1, 'hostname nameservers contact ip', true],
       ['tweak_settings', 'Tweak Settings', 6, 'options', true],
       ['terminal', 'Terminal', 6, 'root shell', true],
       ['branding', 'Branding', 1, 'logo name colors', true],

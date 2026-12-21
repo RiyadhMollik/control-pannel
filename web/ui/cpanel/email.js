@@ -1,5 +1,5 @@
 'use strict';
-// cPanel Email group: Email Accounts, Forwarders, Email Routing, Autoresponders, Default Address, Track Delivery,
+// Hosting panel Email group: Email Accounts, Forwarders, Email Routing, Autoresponders, Default Address, Track Delivery,
 // Global Email Filters, Email Filters, Email Deliverability, Address Importer, Spam Filters, Email Disk Usage, Webmail.
 (function () {
   const { $, esc, html, rpc, icon } = CP;
@@ -278,7 +278,7 @@
       rows: d.filters,
     }));
   }
-  CP.views.global_filters = (root) => filtersPage(root, '*', 'Global filters apply to every email account on your cPanel account, before each account\'s own filters.');
+  CP.views.global_filters = (root) => filtersPage(root, '*', 'Global filters apply to every email account in your hosting account, before each account\'s own filters.');
   CP.views.email_filters = async (root, params) => {
     if (params.address) {
       root.append(html(`<div class="btn-row"><a class="btn" href="#/email_filters">${icon('chev')} All Accounts</a><span class="muted">Filters for <b>${esc(params.address)}</b></span></div>`));

@@ -1,5 +1,5 @@
 'use strict';
-// cPanel FTP Accounts and FTP Connections.
+// Hosting panel FTP Accounts and FTP Connections.
 (function () {
   const { $, esc, html, rpc } = CP;
 
@@ -41,7 +41,7 @@
         { key: 'login', label: 'Log In', render: (r) => `${esc(r.login)}${r.main ? ' <span class="badge">Main account</span>' : ''}` },
         { key: 'dir', label: 'Path', render: (r) => `<span class="mono">~${esc(r.dir)}</span>` },
         { key: 'quota_mb', label: 'Quota', render: (r) => CP.mb(r.quota_mb) },
-        { key: 'a', label: 'Actions', sort: false, render: (r) => (r.main ? '<span class="small muted">Uses your cPanel password</span>' : CP.actions([
+        { key: 'a', label: 'Actions', sort: false, render: (r) => (r.main ? '<span class="small muted">Uses your account password</span>' : CP.actions([
           { label: 'Change Password', icon: 'key-2fa', onClick: () => changePw(r) },
           { label: 'Change Quota', icon: 'pie', onClick: () => changeQuota(r) },
           { label: 'Delete', icon: 'trash', cls: 'danger', onClick: () => del(r) },

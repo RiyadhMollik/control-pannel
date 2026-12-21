@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// cp-web: serves WHM (2087) and cPanel (2083) over HTTPS. Runs as the unprivileged `cp-panel`
+// cp-web: serves the admin panel (2087) and hosting panel (2083) over HTTPS. Runs as the unprivileged `cp-panel`
 // user. Holds sessions only; every action is forwarded to the root agent with the session's actor.
 const http = require('http');
 const https = require('https');
@@ -129,7 +129,7 @@ function handler(panel) {
 
 async function api(panel, req, res, p, url) {
   if (p === '/api/session' && req.method === 'GET') {
-    const branding = await call('settings.branding', {}, null).catch(() => ({ name: 'Control Panel' }));
+    const branding = await call('settings.branding', {}, null).catch(() => ({ name: 'Devtosoft' }));
     const s = await getSession(req, panel);
     // Ports as the browser sees them (they differ behind NAT or port mapping).
     const ports = { whm: Number(process.env.CP_WHM_PUBLIC_PORT || PANELS.whm.port), cpanel: Number(process.env.CP_CPANEL_PUBLIC_PORT || PANELS.cpanel.port) };
@@ -215,7 +215,7 @@ async function streamOut(op, args, actor, req, res) {
 // ---------- phpMyAdmin ----------
 // Proxies /3rdparty/phpMyAdmin/ to the internal phpMyAdmin (127.0.0.1:2090), signing in with a
 // temporary MySQL login that the agent creates for this session (the account's databases only;
-// all databases for WHM root). The panel's own cookies are never forwarded.
+// all databases for the admin root). The panel's own cookies are never forwarded.
 const PMA = { host: '127.0.0.1', port: Number(process.env.CP_PMA_PORT || 2090) };
 async function pmaProxy(panel, req, res, p) {
   const s = await getSession(req, panel);
@@ -282,7 +282,7 @@ function sameOrigin(req) {
   const origin = req.headers.origin;
   return !origin || new URL(origin).host === req.headers.host;
 }
-// cPanel "Check Email": a short-lived Dovecot sign-in for one mailbox of this account.
+// Hosting panel "Check Email": a short-lived Dovecot sign-in for one mailbox of this account.
 async function webmailOpen(req, res, url) {
   const s = await getSession(req, 'cpanel');
   if (!s) { res.writeHead(302, { Location: '/', 'Cache-Control': 'no-store' }); return res.end(); }
@@ -317,7 +317,7 @@ function webmailHandler() {
   };
 }
 
-// WHM "Log in to cPanel": one-time token -> cPanel session.
+// Admin panel "Log in to Hosting Panel": one-time token -> Hosting panel session.
 async function sso(req, res, url) {
   const token = url.searchParams.get('token') || '';
   try {
@@ -327,7 +327,7 @@ async function sso(req, res, url) {
     res.writeHead(302, { Location: '/', 'Cache-Control': 'no-store', 'Set-Cookie': res.getHeader('Set-Cookie') });
     res.end();
   } catch (e) {
-    send(res, e.status || 401, 'This login link is invalid or has expired. Return to WHM and try again.');
+    send(res, e.status || 401, 'This login link is invalid or has expired. Return to the admin panel and try again.');
   }
 }
 

@@ -34,7 +34,7 @@ This Code of Conduct applies in all project spaces, such as issues, pull request
 
 ## Reporting
 
-Report unacceptable behaviour to the maintainers at **[CONTACT EMAIL TO BE ADDED]**. All reports will be reviewed and investigated promptly and fairly, and maintainers will respect the privacy and safety of the person who reports.
+Report unacceptable behaviour to the maintainers at **riyadh@devtosoft.com**. All reports will be reviewed and investigated promptly and fairly, and maintainers will respect the privacy and safety of the person who reports.
 
 ## Enforcement guidelines
 

@@ -36,8 +36,8 @@ function authorize(def, actor) {
   if (!actor || typeof actor !== 'object') throw httpError(401, 'Not authenticated');
   const isAdmin = actor.kind === 'admin' && (actor.role === 'root' || actor.role === 'reseller');
   if (role === 'root' && !(actor.kind === 'admin' && actor.role === 'root')) throw httpError(403, 'Root access required');
-  if (role === 'admin' && !isAdmin) throw httpError(403, 'WHM access required');
-  if (role === 'account' && actor.kind !== 'account') throw httpError(403, 'cPanel account access required');
+  if (role === 'admin' && !isAdmin) throw httpError(403, 'Admin panel access required');
+  if (role === 'account' && actor.kind !== 'account') throw httpError(403, 'Hosting account access required');
   if (role === 'any' && !isAdmin && actor.kind !== 'account') throw httpError(403, 'Not allowed');
 }
 
@@ -57,7 +57,7 @@ async function dispatch(msg, stream = null) {
   authorize(def, msg.actor);
   const args = validate(def.schema, msg.args || {}, '');
   const actor = msg.actor || null;
-  // cPanel tools switched off by the account's feature list are refused here, not just hidden.
+  // Hosting panel tools switched off by the account's feature list are refused here, not just hidden.
   if (def.feature && actor && actor.kind === 'account') {
     const a = openStore().get('SELECT package FROM accounts WHERE username = ?', actor.name);
     if (!a) throw httpError(401, 'Account removed');
@@ -161,11 +161,11 @@ async function cli(argv) {
     // Password on stdin so it never appears in the process list or shell history.
     const pw = fs.readFileSync(0, 'utf8').replace(/\r?\n$/, '');
     await dispatch({ op: 'auth.bootstrapRoot', args: { password: pw }, actor: { kind: 'admin', name: 'root', role: 'root', panel: 'cli' } });
-    console.log('WHM root password set.');
+    console.log('Admin root password set.');
     return undefined;
   }
   if (cmd === 'has-root') {
-    // exit 0 if the WHM root login exists (used by install.sh); waits for locks via busy_timeout
+    // exit 0 if the admin root login exists (used by install.sh); waits for locks via busy_timeout
     process.exitCode = openStore().get("SELECT 1 AS x FROM admins WHERE username = 'root'") ? 0 : 1;
     return undefined;
   }

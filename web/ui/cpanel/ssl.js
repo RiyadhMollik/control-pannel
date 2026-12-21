@@ -1,5 +1,5 @@
 'use strict';
-// cPanel SSL/TLS (private keys, CSRs, certificates, install) and SSL/TLS Status (AutoSSL).
+// Hosting panel SSL/TLS (private keys, CSRs, certificates, install) and SSL/TLS Status (AutoSSL).
 (function () {
   const { $, esc, html, rpc, icon } = CP;
   const names = (a) => a.map((n) => `<span class="mono small">${esc(n)}</span>`).join('<br>');

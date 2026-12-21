@@ -1,5 +1,5 @@
 'use strict';
-// cPanel Files: File Manager, Images, Directory Privacy, Disk Usage.
+// Hosting panel Files: File Manager, Images, Directory Privacy, Disk Usage.
 // Every file operation runs as the account (agent/helper/userop.js), never as root.
 const fs = require('fs');
 const path = require('path');

@@ -1,6 +1,6 @@
 'use strict';
-// cPanel Domains: Domains, Subdomains, Aliases, Redirects, Site Publisher, plus the .htaccess tools
-// Hotlink Protection, Indexes, Error Pages and MIME Types. Web settings that cPanel keeps in .htaccess
+// Hosting panel Domains: Domains, Subdomains, Aliases, Redirects, Site Publisher, plus the .htaccess tools
+// Hotlink Protection, Indexes, Error Pages and MIME Types. Web settings that the hosting panel keeps in .htaccess
 // are written there as managed blocks, as the account, generated only from validated values.
 const path = require('path');
 const v = require('../../shared/validate');

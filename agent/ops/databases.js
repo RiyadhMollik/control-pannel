@@ -1,5 +1,5 @@
 'use strict';
-// MySQL Databases, Database Wizard, Remote MySQL, phpMyAdmin sign-on (cPanel) and SQL Services (WHM).
+// MySQL Databases, Database Wizard, Remote MySQL, phpMyAdmin sign-on (hosting panel) and SQL Services (admin panel).
 const crypto = require('crypto');
 const v = require('../../shared/validate');
 const mysql = require('../lib/mysql');
@@ -63,7 +63,7 @@ async function cloneUserTo(user, host) {
 }
 
 const ops = {
-  // ---------- cPanel: MySQL Databases ----------
+  // ---------- Hosting panel: MySQL Databases ----------
   'mysql.overview': {
     role: 'account', feature: 'mysql_databases', read: true,
     schema: v.obj({}),
@@ -158,7 +158,7 @@ const ops = {
     },
   },
 
-  // ---------- cPanel: Remote MySQL ----------
+  // ---------- Hosting panel: Remote MySQL ----------
   'mysql.remoteList': {
     role: 'account', feature: 'remote_mysql', read: true,
     schema: v.obj({}),
@@ -197,7 +197,7 @@ const ops = {
   },
 
   // ---------- phpMyAdmin sign-on ----------
-  // A temporary MySQL user with the account's rights (or, for WHM root, full rights) for 2 hours.
+  // A temporary MySQL user with the account's rights (or, for the admin root, full rights) for 2 hours.
   'mysql.pmaSession': {
     role: 'any', audit: false,
     schema: v.obj({}),
@@ -207,7 +207,7 @@ const ops = {
       if (ctx.actor.kind === 'account') {
         const a = ctx.store.get('SELECT package FROM accounts WHERE username = ?', ctx.actor.name);
         if (require('./packages').disabledFeatures(ctx.store, a.package).has('phpmyadmin')) throw ctx.httpError(403, 'phpMyAdmin is not enabled for your account');
-      } else if (!isRoot) throw ctx.httpError(403, 'Only root can use phpMyAdmin from WHM');
+      } else if (!isRoot) throw ctx.httpError(403, 'Only root can use phpMyAdmin from the admin panel');
       const user = `cpses_${crypto.randomBytes(5).toString('hex')}`;
       const password = crypto.randomBytes(24).toString('base64url');
       await mysql.sql(`CREATE USER ${lit(user)}@'localhost' IDENTIFIED BY ${lit(password)}`);
@@ -230,7 +230,7 @@ const ops = {
     },
   },
 
-  // ---------- WHM: SQL Services ----------
+  // ---------- Admin panel: SQL Services ----------
   'mysql.serverOverview': {
     role: 'root', read: true,
     schema: v.obj({}),

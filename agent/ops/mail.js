@@ -1,7 +1,7 @@
 'use strict';
-// cPanel Email (Email Accounts, Forwarders, Email Routing, Autoresponders, Default Address, Track Delivery,
+// Hosting panel Email (Email Accounts, Forwarders, Email Routing, Autoresponders, Default Address, Track Delivery,
 // Global Email Filters, Email Filters, Email Deliverability, Address Importer, Spam Filters, Email Disk
-// Usage, Webmail) and WHM Email (Mail Queue Manager, Mail Delivery Reports, Mail Configuration).
+// Usage, Webmail) and Admin panel Email (Mail Queue Manager, Mail Delivery Reports, Mail Configuration).
 const crypto = require('crypto');
 const v = require('../../shared/validate');
 const { run, must } = require('../../shared/exec');
@@ -519,7 +519,7 @@ const ops = {
     },
   },
 
-  // ---------------------------------------------------------------- WHM: Mail Queue Manager
+  // ---------------------------------------------------------------- Admin panel: Mail Queue Manager
   'mailq.list': {
     role: 'root', read: true,
     schema: v.obj({ q: v.optional(v.str({ max: 200, lower: true }), '') }),
@@ -552,7 +552,7 @@ const ops = {
       return { text: r.stdout.slice(0, 256 * 1024) };
     },
   },
-  // ---------------------------------------------------------------- WHM: Mail Delivery Reports
+  // ---------------------------------------------------------------- Admin panel: Mail Delivery Reports
   'maillog.search': {
     role: 'root', read: true,
     schema: v.obj({ q: v.optional(v.str({ max: 200, lower: true }), ''), status: v.optional(v.oneOf(['all', 'sent', 'deferred', 'bounced', 'rejected']), 'all'), limit: v.optional(v.int({ min: 1, max: 2000 }), 500) }),
@@ -563,7 +563,7 @@ const ops = {
         .slice(0, limit);
     },
   },
-  // ---------------------------------------------------------------- WHM: Mail Configuration
+  // ---------------------------------------------------------------- Admin panel: Mail Configuration
   'mailconf.get': {
     role: 'root', read: true,
     schema: v.obj({}),

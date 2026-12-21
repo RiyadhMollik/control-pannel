@@ -1,5 +1,5 @@
 'use strict';
-// cPanel Git™ Version Control: create or clone repositories, pull, and deploy with .cpanel.yml.
+// Hosting panel Git™ Version Control: create or clone repositories, pull, and deploy with .cpanel.yml.
 (function () {
   const { $, esc, html, rpc, icon } = CP;
 

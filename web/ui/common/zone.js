@@ -1,5 +1,5 @@
 'use strict';
-// DNS record editor shared by cPanel's Zone Editor and WHM's DNS Zone Manager.
+// DNS record editor shared by the hosting panel's Zone Editor and the admin panel's DNS Zone Manager.
 (function () {
   const { $, esc, html, rpc, icon } = CP;
   const HELP = {

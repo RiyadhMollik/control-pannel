@@ -1,9 +1,9 @@
 'use strict';
-// WHM: account information and account functions.
+// Admin panel: account information and account functions.
 (function () {
   const { $, esc, html, rpc, icon } = CP;
 
-  // Opens the account's cPanel in a new tab through a one-time login link.
+  // Opens the account's hosting panel in a new tab through a one-time login link.
   async function openCpanel(username) {
     const win = window.open('about:blank', '_blank');
     try {
@@ -27,7 +27,7 @@
         { key: 'owner', label: 'Owner' },
         { key: 'diskUsed', label: 'Disk Used', render: (a) => `${CP.bytes(a.diskUsed)} / ${a.limits.disk_mb === null ? '∞' : CP.mb(a.limits.disk_mb)}` },
         { key: 'x', label: 'Actions', sort: false, cls: 'actions', render: (a) => CP.actions([
-          { label: 'cPanel', icon: 'webmail', onClick: () => openCpanel(a.username) },
+          { label: 'Hosting Panel', icon: 'webmail', onClick: () => openCpanel(a.username) },
           { label: 'Modify', onClick: () => CP.go('modify_account', { user: a.username }) },
           { label: a.suspended ? 'Unsuspend' : 'Suspend', onClick: () => CP.go('suspend_account', { user: a.username }) },
           { label: 'Terminate', cls: 'link danger-text', onClick: () => CP.go('terminate_account', { user: a.username }) },
@@ -123,7 +123,7 @@
           <div class="log">${r.log.map(esc).join('\n')}</div>
           <dl class="kv"><dt>Domain</dt><dd>${esc(r.account.domain)}</dd><dt>Username</dt><dd>${esc(r.account.username)}</dd>
           <dt>IP</dt><dd>${esc(r.account.ip)}</dd><dt>Home</dt><dd>${esc(r.account.home)}</dd><dt>Package</dt><dd>${esc(r.account.package)}</dd></dl>
-          <div class="btn-row"><button type="button" class="btn primary go-cp">Go to cPanel</button><a class="btn" href="#/list_accounts">List Accounts</a></div></div></div>`));
+          <div class="btn-row"><button type="button" class="btn primary go-cp">Open Hosting Panel</button><a class="btn" href="#/list_accounts">List Accounts</a></div></div></div>`));
         $('.go-cp', form).onclick = () => openCpanel(r.account.username);
         CP.toast(`Account ${r.account.username} created`);
         form.querySelectorAll('input').forEach((i) => { i.value = ''; }); touched = false;
@@ -190,7 +190,7 @@
 
   CP.views.password_modification = (root, params) => pick(root, params, 'Password Modification', async (body, a) => {
     const f = html(`<form class="panel"><div class="ph">New password for ${esc(a.username)}</div><div class="pb"><div class="pw"></div>
-      <p class="small muted">This changes the cPanel, system (FTP/SSH) and MySQL master user password.</p>
+      <p class="small muted">This changes the hosting panel, system (FTP/SSH) and MySQL master user password.</p>
       <div class="btn-row"><button class="btn primary" type="submit">Change Password</button></div></div></form>`);
     $('.pw', f).append(CP.passwordField());
     f.addEventListener('submit', async (ev) => {
@@ -221,7 +221,7 @@
           <p>Reason: ${esc(a.suspendReason || '(none given)')}</p>
           <div class="btn-row"><button class="btn ok" type="submit">Unsuspend</button></div></div></form>`)
       : html(`<form class="panel"><div class="ph">Suspend ${esc(a.username)}</div><div class="pb">
-          <p class="small muted">The website shows a suspension page, and logins to cPanel, FTP, SSH and MySQL stop working. Files and data are kept.</p>
+          <p class="small muted">The website shows a suspension page, and logins to the hosting panel, FTP, SSH and MySQL stop working. Files and data are kept.</p>
           <label class="f"><span>Reason</span><input type="text" name="reason" maxlength="200"></label>
           <div class="btn-row"><button class="btn danger" type="submit">Suspend</button></div></div></form>`);
     f.addEventListener('submit', async (ev) => {

@@ -2,7 +2,7 @@
 const os = require('os');
 const v = require('../../shared/validate');
 
-const DEFAULT_BRANDING = { name: 'Control Panel', short: 'CP', accent: '#ff6c2c', header: '#1b2a3a' };
+const DEFAULT_BRANDING = { name: 'Devtosoft', short: 'DS', accent: '#ff6c2c', header: '#1b2a3a' };
 
 const ops = {
   // Login pages need the brand before anyone is logged in.
@@ -22,7 +22,7 @@ const ops = {
     handler(args, { store }) { store.setSetting('branding', args); return args; },
   },
 
-  // WHM "Basic WebHost Manager Setup".
+  // Admin panel "Basic Setup".
   'settings.basic': {
     role: 'admin', read: true,
     schema: v.obj({}),
@@ -50,7 +50,7 @@ const ops = {
     },
   },
 
-  // WHM Security Center: brute force protection and password strength.
+  // Admin panel Security Center: brute force protection and password strength.
   'settings.security': {
     role: 'admin', read: true,
     schema: v.obj({}),

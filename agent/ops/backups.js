@@ -1,5 +1,5 @@
 'use strict';
-// cPanel Backup / Backup Wizard and WHM Backup Configuration / Backup Restoration.
+// Hosting panel Backup / Backup Wizard and Admin panel Backup Configuration / Backup Restoration.
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
@@ -25,7 +25,7 @@ function streamBody(ctx) {
 }
 function ownDb(ctx, db) { if (!db.startsWith(`${ctx.actor.name}_`)) throw ctx.httpError(403, `${db} does not belong to your account`); return db; }
 
-// Recreates a missing account from backup metadata (used by WHM restore).
+// Recreates a missing account from backup metadata (used by Admin panel restore).
 async function recreate(ctx, meta) {
   const a = meta.account;
   const pkg = ctx.store.get('SELECT name FROM packages WHERE name = ?', a.package) ? a.package : 'default';
@@ -164,7 +164,7 @@ async function runAll(store, { reason = 'scheduled' } = {}) {
 }
 
 const ops = {
-  // ---------- cPanel ----------
+  // ---------- Hosting panel ----------
   'backup.summary': {
     role: 'account', feature: 'backup', read: true,
     schema: v.obj({}),
@@ -224,7 +224,7 @@ const ops = {
     },
   },
 
-  // ---------- WHM ----------
+  // ---------- Admin panel ----------
   'backups.config': {
     role: 'root', read: true,
     schema: v.obj({}),

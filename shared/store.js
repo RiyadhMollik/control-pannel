@@ -7,7 +7,7 @@ const { DatabaseSync } = require('node:sqlite');
 const MIGRATIONS = [
   // 1: core
   `CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-   CREATE TABLE admins (            -- WHM logins: root and resellers
+   CREATE TABLE admins (            -- Admin panel logins: root and resellers
      username TEXT PRIMARY KEY, password_hash TEXT NOT NULL,
      role TEXT NOT NULL CHECK (role IN ('root','reseller')),
      email TEXT, limits TEXT NOT NULL DEFAULT '{}', totp_secret TEXT,
@@ -34,7 +34,7 @@ const MIGRATIONS = [
    CREATE INDEX audit_time ON audit(time);
    CREATE TABLE sso_tokens (token TEXT PRIMARY KEY, account TEXT NOT NULL, issued_by TEXT NOT NULL, expires INTEGER NOT NULL);
    CREATE TABLE login_failures (ip TEXT PRIMARY KEY, count INTEGER NOT NULL, first INTEGER NOT NULL, blocked_until INTEGER NOT NULL DEFAULT 0);`,
-  // 2: per-account limit overrides (WHM Quota Modification), shell flag
+  // 2: per-account limit overrides (Admin panel Quota Modification), shell flag
   `ALTER TABLE accounts ADD COLUMN overrides TEXT NOT NULL DEFAULT '{}';
    ALTER TABLE accounts ADD COLUMN shell INTEGER NOT NULL DEFAULT 0;`,
   // 3: Phase 2 — FTP, remote MySQL hosts, phpMyAdmin sessions, Git repositories, backups

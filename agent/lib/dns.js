@@ -136,7 +136,7 @@ function zoneParams(store) {
   return { nameservers: ns, hostmaster: `${local.replace(/[^a-z0-9_-]/g, (c) => (c === '.' ? '\\.' : '-'))}.${dom}.` };
 }
 
-// Default records for a new zone, from WHM's zone template.
+// Default records for a new zone, from the admin panel's zone template.
 const DEFAULT_TEMPLATE = [
   { name: '@', type: 'NS', value: '%nameserver1%' }, { name: '@', type: 'NS', value: '%nameserver2%' },
   { name: '@', type: 'A', value: '%ip%' }, { name: 'www', type: 'CNAME', value: '%domain%' },

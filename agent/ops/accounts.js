@@ -103,7 +103,7 @@ const ops = {
       // ----- checks (all before touching the system) -----
       if (linux.RESERVED.has(username) || username.startsWith('cp')) throw Object.assign(httpError(400, 'That username is reserved'), { field: 'username' });
       if (row(store, username) || linux.systemUserExists(username) || linux.groupExists(username)) throw Object.assign(httpError(409, 'That username is already taken'), { field: 'username' });
-      if (store.get('SELECT username FROM admins WHERE username = ?', username)) throw Object.assign(httpError(409, 'That username is a WHM login'), { field: 'username' });
+      if (store.get('SELECT username FROM admins WHERE username = ?', username)) throw Object.assign(httpError(409, 'That username is an admin panel login'), { field: 'username' });
       if (store.get('SELECT domain FROM domains WHERE domain = ? OR domain = ?', domain, domain.replace(/^www\./, ''))) throw Object.assign(httpError(409, 'That domain already exists on this server'), { field: 'domain' });
       if (domain.startsWith('www.')) throw Object.assign(httpError(400, 'Enter the domain without "www."'), { field: 'domain' });
       checkStrength(store, password);
@@ -255,7 +255,7 @@ const ops = {
     },
   },
 
-  'accounts.setLimits': { // WHM Quota Modification: per-account disk/bandwidth overrides
+  'accounts.setLimits': { // Admin panel Quota Modification: per-account disk/bandwidth overrides
     role: 'admin',
     schema: v.obj({
       username: accountName,
@@ -347,7 +347,7 @@ const ops = {
     },
   },
 
-  // ---------- the account's own view (cPanel) ----------
+  // ---------- the account's own view (hosting panel) ----------
   'account.summary': {
     role: 'account', read: true,
     schema: v.obj({}),

@@ -1,5 +1,5 @@
 'use strict';
-// WHM: packages, Feature Manager, resellers.
+// Admin panel: packages, Feature Manager, resellers.
 (function () {
   const { $, $$, esc, html, rpc, icon } = CP;
   const LIMITS = [
@@ -90,7 +90,7 @@
     const data = await rpc('features.lists');
     const name = params.list || '';
     const top = html(`<div class="panel"><div class="ph">Manage Feature Lists</div><div class="pb">
-      <p class="small muted">A feature list decides which cPanel tools an account sees. Each package uses one list. Tools switched off in the special
+      <p class="small muted">A feature list decides which hosting panel tools an account sees. Each package uses one list. Tools switched off in the special
       <b>disabled</b> list are off for every account.</p>
       <div class="row"><select name="list">${data.lists.map((l) => `<option ${l.name === name ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select>
       <button class="btn edit">Edit</button><button class="btn link danger-text del">Delete</button>
@@ -149,7 +149,7 @@
   CP.views.add_reseller = async (root) => {
     const f = resellerForm(null);
     const panel = html('<div class="panel"><div class="ph">New reseller</div><div class="pb"></div></div>');
-    panel.querySelector('.pb').append(html('<p class="small muted">Resellers log in to WHM and can create and manage their own accounts and packages, within the limits set here.</p>'), f);
+    panel.querySelector('.pb').append(html('<p class="small muted">Resellers log in to the admin panel and can create and manage their own accounts and packages, within the limits set here.</p>'), f);
     const btn = html('<div class="btn-row"><button class="btn primary">Create Reseller</button></div>');
     f.append(btn);
     f.addEventListener('submit', async (ev) => {

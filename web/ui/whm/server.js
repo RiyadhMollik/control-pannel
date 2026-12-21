@@ -1,5 +1,5 @@
 'use strict';
-// WHM: Service Status, Server Information, Restart Services, Process Manager, Audit Log.
+// Admin panel: Service Status, Server Information, Restart Services, Process Manager, Audit Log.
 (function () {
   const { esc, html, rpc, icon } = CP;
   const stateBadge = (s) => (!s.installed ? '<span class="badge">not installed</span>'
@@ -96,7 +96,7 @@
   };
 
   CP.views.audit_log = async (root) => {
-    root.append(html('<p class="lead">Every login and every change made through WHM or cPanel, newest first.</p>'));
+    root.append(html('<p class="lead">Every login and every change made through the admin or hosting panel, newest first.</p>'));
     const panel = html('<div class="panel"><div class="pb flush"></div></div>'); root.append(panel);
     const rows = await rpc('audit.list', { limit: 1000 });
     panel.querySelector('.pb').append(CP.table({

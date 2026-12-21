@@ -1,6 +1,6 @@
 'use strict';
-// WHM: DNS Functions (Zone Manager, Add/Delete Zone, Zone Templates, Nameserver Selection) and SSL/TLS
-// (Manage AutoSSL, Manage SSL Hosts). The record editor itself is shared with cPanel's Zone Editor.
+// Admin panel: DNS Functions (Zone Manager, Add/Delete Zone, Zone Templates, Nameserver Selection) and SSL/TLS
+// (Manage AutoSSL, Manage SSL Hosts). The record editor itself is shared with the hosting panel's Zone Editor.
 (function () {
   const { $, esc, html, rpc, icon } = CP;
   const notInstalled = () => html('<div class="alert warn">BIND (the DNS server) is not installed. Run the installer again to add it.</div>');

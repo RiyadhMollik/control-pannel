@@ -1,5 +1,5 @@
 'use strict';
-// WHM: Basic Setup, Branding, Brute Force Protection, Password Strength.
+// Admin panel: Basic Setup, Branding, Brute Force Protection, Password Strength.
 (function () {
   const { $, esc, html, rpc } = CP;
 
@@ -32,7 +32,7 @@
     const b = await rpc('settings.branding');
     const f = html(`<form class="panel"><div class="ph">Product name and colours</div><div class="pb">
       <div class="grid2">
-        <label class="f"><span>Product Name</span><input type="text" name="name" maxlength="40" value="${esc(b.name)}"><span class="f-help">Shown on login pages, headers and browser tabs of WHM and cPanel.</span></label>
+        <label class="f"><span>Product Name</span><input type="text" name="name" maxlength="40" value="${esc(b.name)}"><span class="f-help">Shown on login pages, headers and browser tabs of the admin and hosting panels.</span></label>
         <label class="f"><span>Logo Letters</span><input type="text" name="short" maxlength="4" value="${esc(b.short)}"></label>
         <label class="f"><span>Accent Colour</span><input type="text" name="accent" value="${esc(b.accent)}" placeholder="#ff6c2c"></label>
         <label class="f"><span>Header Colour</span><input type="text" name="header" value="${esc(b.header)}" placeholder="#1b2a3a"></label>
@@ -48,7 +48,7 @@
   CP.views.bruteforce = async (root) => {
     const [sec, fails] = await Promise.all([rpc('settings.security'), rpc('auth.failures')]);
     const f = html(`<form class="panel"><div class="ph">Configuration</div><div class="pb">
-      <p class="small muted">After this many failed logins within 15 minutes, an IP address is blocked from WHM and cPanel logins. The block doubles in length with each further failure, up to 24 hours.</p>
+      <p class="small muted">After this many failed logins within 15 minutes, an IP address is blocked from logging in to the admin and hosting panels. The block doubles in length with each further failure, up to 24 hours.</p>
       <label class="f"><span>Maximum Failures per IP</span><input type="number" min="3" max="100" name="maxFailures" value="${sec.maxFailures}"></label>
       <div class="btn-row"><button class="btn primary" type="submit">Save</button></div></div></form>`);
     f.addEventListener('submit', async (ev) => {
@@ -74,7 +74,7 @@
   CP.views.password_strength = async (root) => {
     const sec = await rpc('settings.security');
     const f = html(`<form class="panel"><div class="ph">Password Strength Configuration</div><div class="pb">
-      <p class="small muted">The minimum strength (0–100) for every new password set in WHM or cPanel. Strength grows with length and with the mix of lower case, upper case, digits and symbols. 50 is a reasonable minimum; 70+ requires long, mixed passwords.</p>
+      <p class="small muted">The minimum strength (0–100) for every new password set in the admin or hosting panel. Strength grows with length and with the mix of lower case, upper case, digits and symbols. 50 is a reasonable minimum; 70+ requires long, mixed passwords.</p>
       <label class="f"><span>Minimum Strength</span><input type="number" min="0" max="100" name="passwordStrength" value="${sec.passwordStrength}"></label>
       <div class="btn-row"><button class="btn primary" type="submit">Save</button></div></div></form>`);
     f.addEventListener('submit', async (ev) => {
