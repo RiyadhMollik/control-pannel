@@ -40,7 +40,7 @@
     };
     CP.noticeArgs = [session, acct];
     const frame = CP.frame({
-      cls: 'cpanel', branding, label: 'Panel', side, notices, userName: acct.username, tag: session.actor.via ? `via ${session.actor.via}` : '',
+      cls: 'cpanel', branding, label: 'Hosting', side, notices, userName: acct.username, tag: session.actor.via ? `via ${session.actor.via}` : '',
       search: { placeholder: 'Search Tools (/)', find: async (q) => CP.matchTools(tools, q).slice(0, 10).map((t) => ({ group: 'Tools', title: t.title, sub: t.sub, icon: t.icon, href: `#/${t.id}` })) },
       menu: [
         ...['password_security', 'contact_info', 'change_style'].filter((id) => byId[id]).map((id) => ({ label: byId[id].title, icon: byId[id].icon, href: `#/${id}` })),
@@ -109,7 +109,7 @@
       const title = id === 'home' ? '' : t ? t.title : info ? 'Server Information' : 'Page not found';
       if (id === 'home') acct = await CP.rpc('account.summary').catch(() => acct);
       if (CP.parseHash().id !== id) return; // the user has moved on meanwhile
-      const main = CP.newPage(title, `${branding.name} Panel`);
+      const main = CP.newPage(title, `${branding.name} Hosting`);
       if (acct.demo) main.append(html('<div class="alert warn">Demo mode: you can look at everything, but changes are not saved.</div>'));
       if (id === 'home') { home(main); return; }
       main.append(html(`<div class="page-title">${duo(t ? t.icon : info ? 'server' : 'error')}<h1>${esc(title)}</h1></div>`));

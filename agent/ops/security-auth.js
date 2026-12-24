@@ -84,8 +84,8 @@ const ops = {
       ctx.store.run('DELETE FROM totp_pending WHERE expires < ?', Date.now());
       ctx.store.run('INSERT INTO totp_pending (kind, name, secret, expires) VALUES (?,?,?,?) ON CONFLICT(kind, name) DO UPDATE SET secret = excluded.secret, expires = excluded.expires',
         ctx.actor.kind, ctx.actor.name, secret, Date.now() + 10 * 60000);
-      const brand = ctx.store.setting('branding', {}).name || 'Devtosoft';
-      const uri = totp.uri(secret, `${ctx.actor.name}@${require('os').hostname()}`, `${brand} ${ctx.actor.kind === 'admin' ? 'Admin' : 'Panel'}`.replace(/:/g, ' '));
+      const brand = ctx.store.setting('branding', {}).name || 'DPanel';
+      const uri = totp.uri(secret, `${ctx.actor.name}@${require('os').hostname()}`, `${brand} ${ctx.actor.kind === 'admin' ? 'Admin' : 'Hosting'}`.replace(/:/g, ' '));
       return { secret, uri, qr: encode(uri) };
     },
   },

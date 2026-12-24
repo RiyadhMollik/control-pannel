@@ -4,10 +4,10 @@ A self-hosted web hosting control panel for Ubuntu servers, written in plain Nod
 
 It has two parts:
 
-- **Devtosoft Admin** (port **2087**, the server admin panel, WHM-style): root and resellers create hosting accounts and packages and manage the server.
-- **Devtosoft Panel** (port **2083**, the hosting panel, cPanel-style): each hosting account manages its own files, databases, domains, SSL and email.
+- **DPanel Admin** (port **2087**, the server admin panel, WHM-style): root and resellers create hosting accounts and packages and manage the server.
+- **DPanel Hosting** (port **2083**, the hosting panel, cPanel-style): each hosting account manages its own files, databases, domains, SSL and email.
 
-Devtosoft is the default product name. Server owners can change the name and colours in the admin panel under Branding.
+DPanel is the default product name. Server owners can change the name and colours in the admin panel under Branding.
 
 Every hosting account is a real Linux user with its own home folder, PHP-FPM pool and MySQL user. A small root agent (`cpd`) does the privileged work through a fixed, schema-checked list of operations, and the web service never runs as root.
 
@@ -74,7 +74,7 @@ cd control-pannel
 sudo ./install.sh
 ```
 
-Then open Devtosoft Admin at `https://SERVER-IP:2087` and log in as `root` with the password you chose during install. Running `install.sh` again updates the panel and keeps your data. `sudo ./uninstall.sh [--purge]` removes it.
+Then open DPanel Admin at `https://SERVER-IP:2087` and log in as `root` with the password you chose during install. Running `install.sh` again updates the panel and keeps your data. `sudo ./uninstall.sh [--purge]` removes it.
 
 ## Develop locally
 

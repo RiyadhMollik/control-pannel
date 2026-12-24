@@ -102,7 +102,7 @@
   // ---------- "do this first" screen ----------
   function mustScreen(session) {
     const need = session.actor.must; document.body.innerHTML = '';
-    const el = html(`<div class="login-wrap"><div class="login-brand">${CP.wordmark(session.branding, session.actor.kind === 'admin' ? 'Admin' : 'Panel')}</div>
+    const el = html(`<div class="login-wrap"><div class="login-brand">${CP.wordmark(session.branding, session.actor.kind === 'admin' ? 'Admin' : 'Hosting')}</div>
       <div class="modal wide"><div class="modal-b"><div class="alert warn">${need[0] === 'password' ? 'You must choose a new password before you can continue.' : 'This server requires two-factor authentication. Set it up to continue.'}</div><div class="work"></div>
       <button class="btn link out">Log out</button></div></div></div>`);
     document.body.append(el); $('.out', el).onclick = CP.logout;

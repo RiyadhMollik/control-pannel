@@ -139,7 +139,7 @@ function handler(panel) {
 
 async function api(panel, req, res, p, url) {
   if (p === '/api/session' && req.method === 'GET') {
-    const branding = await call('settings.branding', {}, null).catch(() => ({ name: 'Devtosoft' }));
+    const branding = await call('settings.branding', {}, null).catch(() => ({ name: 'DPanel' }));
     const s = await getSession(req, panel, { restrictedOk: true });
     // Ports as the browser sees them (they differ behind NAT or port mapping).
     const ports = { whm: Number(process.env.CP_WHM_PUBLIC_PORT || PANELS.whm.port), cpanel: Number(process.env.CP_CPANEL_PUBLIC_PORT || PANELS.cpanel.port) };

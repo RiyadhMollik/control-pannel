@@ -1,9 +1,9 @@
-# Devtosoft Admin and Devtosoft Panel: architecture
+# DPanel Admin and DPanel Hosting: architecture
 
 A multi-account hosting control panel for Ubuntu 24.04 servers.
 
-- **Devtosoft Admin** (the admin panel) runs on port **2087**. Root and resellers use it to create and manage hosting accounts, packages and the server.
-- **Devtosoft Panel** (the hosting panel) runs on port **2083**. Each hosting account logs in here to manage its own sites.
+- **DPanel Admin** (the admin panel) runs on port **2087**. Root and resellers use it to create and manage hosting accounts, packages and the server.
+- **DPanel Hosting** (the hosting panel) runs on port **2083**. Each hosting account logs in here to manage its own sites.
 
 The layout and workflows follow the familiar hosting-panel design: a searchable tool tree in the admin panel; in the hosting panel, a home page of tool tiles with a General Information and Statistics column. The name, logo, icons and colours are our own, and the name and colours can be changed in the admin panel under Branding.
 

@@ -4,7 +4,7 @@
   const s = await CP.request('/api/session');
   CP.applyBranding(s.branding);
   if (!s.actor) {
-    CP.loginScreen({ branding: s.branding, panelLabel: 'Panel', onLogin: () => location.reload() });
+    CP.loginScreen({ branding: s.branding, panelLabel: 'Hosting', onLogin: () => location.reload() });
     return;
   }
   CP.csrf = s.csrf;

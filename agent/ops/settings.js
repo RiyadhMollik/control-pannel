@@ -3,7 +3,7 @@ const os = require('os');
 const v = require('../../shared/validate');
 const changelog = require('../../shared/changelog');
 
-const DEFAULT_BRANDING = { name: 'Devtosoft', short: 'DS', accent: '#ff6c2c', header: '#1d2357' };
+const DEFAULT_BRANDING = { name: 'DPanel', short: 'DP', accent: '#ff6c2c', header: '#1d2357' };
 
 const ops = {
   // Login pages need the brand before anyone is logged in.
