@@ -1,0 +1,11 @@
+/* Terminal */
+.term-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+.vt { --vt-bg: #12181f; --vt-fg: #d5dde4; position: relative; background: var(--vt-bg); color: var(--vt-fg); font-family: var(--mono); font-size: 13.5px; line-height: 1.25;
+  padding: 10px; height: calc(100vh - 230px); min-height: 320px; overflow-y: auto; border-radius: var(--radius); outline: none; cursor: text; font-variant-ligatures: none; }
+.vt-row { white-space: pre; min-height: 1.25em; }
+.vt-row span { display: inline-block; height: 1.25em; vertical-align: top; }
+.vt-probe { position: absolute; visibility: hidden; white-space: pre; }
+.vt-input { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; min-height: 0; padding: 0; border: 0; opacity: 0; resize: none; }
+.vt-cursor { outline: 1px solid #ff8a55; outline-offset: -1px; }
+.vt-focus .vt-cursor { background: #ff8a55 !important; color: #12181f !important; }
+.vt-alt .vt-back { display: none; }

@@ -11,7 +11,7 @@
     const body = html(`<form>
       <label class="f"><span>Name</span><div class="input-group"><input type="text" name="name" class="mono" value="${esc(rec ? rec.name : '')}" placeholder="@ or www"><span class="addon mono">.${esc(zone)}.</span></div>
         <span class="f-help">Use @ for ${esc(zone)} itself.</span></label>
-      <label class="f"><span>TTL</span><input type="number" name="ttl" min="60" max="604800" value="${rec ? rec.ttl : 14400}"></label>
+      <label class="f"><span>TTL</span><input type="number" name="ttl" min="60" max="604800" value="${rec ? rec.ttl : ''}" placeholder="Server default"></label>
       <label class="f"><span>Type</span><select name="type">${types.map((t) => `<option ${rec && rec.type === t ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <label class="f"><span class="vl"></span><input type="text" name="value" class="mono"></label></form>`);
     const val = $('[name=value]', body);
@@ -19,12 +19,12 @@
     const sync = () => { const h = HELP[$('[name=type]', body).value]; $('.vl', body).textContent = h[0]; val.placeholder = h[1]; };
     $('[name=type]', body).onchange = sync; sync();
     return CP.modal({ title: rec ? 'Edit Record' : 'Add Record', body, buttons: [{ label: 'Cancel', value: false }, { label: rec ? 'Save Record' : 'Add Record', cls: 'primary', action: async (b) => {
-      const v = CP.formData(b); await save({ zone, name: v.name.trim() || '@', ttl: Number(v.ttl), type: v.type, value: v.value });
+      const v = CP.formData(b); await save({ zone, name: v.name.trim() || '@', ttl: Number(v.ttl) || undefined, type: v.type, value: v.value });
     } }] });
   }
   CP.zoneEditor = async (root, { zones, ops, types, admin }) => {
     const quick = async (zone, type) => {
-      const ok = await recordDialog(zone, types, { name: '', ttl: 14400, type, value: type === 'MX' ? '10 ' : '' }, (a) => rpc(ops.add, a));
+      const ok = await recordDialog(zone, types, { name: '', ttl: '', type, value: type === 'MX' ? '10 ' : '' }, (a) => rpc(ops.add, a));
       if (ok) CP.toast('Record added');
     };
     const zone = CP.parseHash().params.zone;

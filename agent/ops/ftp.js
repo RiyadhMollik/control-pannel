@@ -22,7 +22,7 @@ async function rebuild(store) {
   const rows = store.all(`SELECT f.*, a.suspended FROM ftp_accounts f JOIN accounts a ON a.username = f.account ORDER BY f.login`);
   const lines = [];
   for (const f of rows) {
-    if (f.suspended) continue;
+    if (f.suspended || require('./accountsplus').isDemo(store, f.account)) continue;
     const id = linux.ids(f.account); if (!id) continue;
     const home = path.join(linux.homeOf(f.account), f.dir);
     if (/[:\n]/.test(home) || /[:\n]/.test(f.hash)) continue;

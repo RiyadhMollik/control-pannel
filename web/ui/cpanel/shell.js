@@ -1,123 +1,124 @@
 'use strict';
-// Hosting panel layout: header with tool search, narrow icon nav, home page of grouped tool tiles with an
-// info/statistics column. Tools switched off for the account's package are not shown.
+// Hosting panel layout: short menu on the left, tool search on top, and a home page of tool groups beside an
+// information and statistics column. Tools switched off for the account's package are not shown.
 (function () {
-  const { $, $$, esc, html, icon } = CP;
+  const { $, $$, esc, html, icon, duo } = CP;
   const F = window.CP_FEATURES;
+  const GROUPS = ['email', 'files', 'databases', 'domains', 'metrics', 'security', 'software', 'advanced', 'preferences'];
+  const MENU = ['file_manager', 'domains', 'email_accounts', 'mysql_databases', 'ssl_status', 'site_software', 'backup', 'visitor_stats', 'password_security'];
+
+  const usageRows = (u) => [
+    ['Disk Usage', u.disk, true], ['Bandwidth', u.bandwidth, true], ['Email Accounts', u.email_accounts], ['Forwarders', u.forwarders],
+    ['Autoresponders', u.autoresponders], ['Addon Domains', u.addon_domains], ['Subdomains', u.sub_domains], ['Aliases', u.alias_domains],
+    ['MySQL® Databases', u.databases], ['FTP Accounts', u.ftp_accounts],
+  ];
 
   CP.cpanelShell = async (session) => {
     const { branding } = session;
     let acct = await CP.rpc('account.summary');
     document.documentElement.dataset.theme = acct.theme === 'dark' ? 'dark' : 'light';
     const off = new Set(acct.disabledFeatures);
-    const tools = F.CPANEL.filter((t) => !off.has(t.id));
+    const groupName = Object.fromEntries(F.CPANEL_GROUPS);
+    const tools = F.CPANEL.filter((t) => !off.has(t.id)).map((t) => ({ ...t, icon: CP.toolIcon(t), sub: groupName[t.group] }));
     const byId = Object.fromEntries(tools.map((t) => [t.id, t]));
+    const ssl = async () => (byId.ssl_status ? (await CP.rpc('ssl.status')).names : []);
 
-    document.body.innerHTML = '';
-    document.body.append(html(`<div>
-      <header class="pn-top">
-        <a class="brand" href="#/home"><span class="logo sm">${esc(branding.short || 'CP')}</span></a>
-        <span class="brand-name">${esc(branding.name)} <b>Panel</b></span>
-        <div class="search-top">${icon('search')}<input type="search" id="tool-search" placeholder="Search Tools ( / )"></div>
-        <div class="top-right">
-          ${session.actor.via ? `<span class="badge warn">via admin (${esc(session.actor.via)})</span>` : ''}
-          <a class="top-btn" href="#/password_security">${icon('user')} ${esc(acct.username)}</a>
-          <button class="top-btn" id="logout">${icon('logout')} Log out</button>
-        </div>
-      </header>
-      <div class="pn-body">
-        <nav class="pn-nav">
-          <a href="#/home" data-id="home">${icon('apps')}Tools</a>
-          ${byId.file_manager ? `<a href="#/file_manager" data-id="file_manager">${icon('folder')}Files</a>` : ''}
-          ${byId.domains ? `<a href="#/domains" data-id="domains">${icon('globe')}Domains</a>` : ''}
-          ${byId.email_accounts ? `<a href="#/email_accounts" data-id="email_accounts">${icon('mail')}Email</a>` : ''}
-          ${byId.mysql_databases ? `<a href="#/mysql_databases" data-id="mysql_databases">${icon('database')}Databases</a>` : ''}
-          <a href="#/password_security" data-id="password_security">${icon('settings')}Settings</a>
-        </nav>
-        <main class="pn-main" id="main"></main>
-      </div></div>`));
-    $('#logout').onclick = CP.logout;
-    const search = $('#tool-search');
-    document.addEventListener('keydown', (e) => {
-      if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); search.focus(); }
-    });
-    search.addEventListener('input', () => { if (CP.parseHash().id !== 'home') CP.go('home'); else filterTiles(search.value); });
+    const side = html(`<nav class="side-nav" aria-label="Main tools"><a href="#/home" data-id="home">${icon('apps')}Tools</a>${
+      MENU.filter((id) => byId[id] && CP.views[id]).map((id) => `<a href="#/${id}" data-id="${id}">${icon(byId[id].icon)}${esc(byId[id].title)}</a>`).join('')}</nav>`);
 
-    function filterTiles(q) {
-      q = q.trim().toLowerCase();
-      let total = 0;
-      for (const g of $$('.tool-group')) {
-        let n = 0;
-        for (const t of $$('.tile', g)) { const hit = !q || t.dataset.k.includes(q); t.classList.toggle('hidden', !hit); if (hit) n++; }
-        g.classList.toggle('hidden', !n); if (q && n) g.classList.remove('collapsed');
-        total += n;
+    const notices = async () => {
+      const out = [];
+      acct = await CP.rpc('account.summary').catch(() => acct);
+      for (const [label, s, isBytes] of usageRows(acct.usage)) {
+        // A full count of mailboxes or databases is normal; disk and traffic running out breaks the site.
+        if (isBytes && s.limit && s.used / s.limit >= 0.8) out.push({ kind: s.used >= s.limit ? 'err' : 'warn', title: `${label} at ${Math.round(s.used / s.limit * 100)}%`, text: `${CP.bytes(s.used)} of ${CP.bytes(s.limit)} used.`, href: label === 'Bandwidth' ? '#/bandwidth' : '#/disk_usage' });
       }
-      const nr = $('.no-results'); if (nr) nr.classList.toggle('hidden', total > 0);
-    }
+      const bad = (await ssl().catch(() => [])).filter((n) => n.status === 'expired' || n.status === 'expiring');
+      if (bad.length) out.push({ kind: bad.some((n) => n.status === 'expired') ? 'err' : 'warn', title: 'Certificates need attention', text: bad.map((n) => `${n.name} (${n.status})`).slice(0, 3).join(', '), href: '#/ssl_status' });
+      if (!acct.email && byId.contact_info) out.push({ kind: 'info', title: 'Add a contact address', text: 'You then receive notices about your account.', href: '#/contact_info' });
+      return out;
+    };
+    CP.noticeArgs = [session, acct];
+    const frame = CP.frame({
+      cls: 'cpanel', branding, label: 'Panel', side, notices, userName: acct.username, tag: session.actor.via ? `via ${session.actor.via}` : '',
+      search: { placeholder: 'Search Tools (/)', find: async (q) => CP.matchTools(tools, q).slice(0, 10).map((t) => ({ group: 'Tools', title: t.title, sub: t.sub, icon: t.icon, href: `#/${t.id}` })) },
+      menu: [
+        ...['password_security', 'contact_info', 'change_style'].filter((id) => byId[id]).map((id) => ({ label: byId[id].title, icon: byId[id].icon, href: `#/${id}` })),
+        { label: 'Log Out', icon: 'logout', onClick: CP.logout },
+      ],
+    });
 
-    const collapsed = new Set(JSON.parse(localStorage.getItem('cp_collapsed') || '[]'));
+    const collapsed = new Set(CP.pref('cp_collapsed', []));
     function home(main) {
-      const wrap = html('<div class="pn-home"><div class="groups"></div><aside class="info-side"></aside></div>');
-      const groups = $('.groups', wrap);
-      for (const [gid, gname] of F.CPANEL_GROUPS) {
+      main.append(html('<div class="page-title"><h1>Tools</h1></div>'));
+      const wrap = html('<div class="home-grid"><div class="groups"></div><aside class="info-side"></aside></div>');
+      for (const gid of GROUPS) {
         const list = tools.filter((t) => t.group === gid);
         if (!list.length) continue;
-        const g = html(`<section class="tool-group ${collapsed.has(gid) ? 'collapsed' : ''}"><div class="gh"><span class="ico-mini"></span>${esc(gname)}${icon('chev-down', 'chev')}</div><div class="tiles"></div></section>`);
-        $('.gh', g).onclick = () => {
-          g.classList.toggle('collapsed');
-          if (g.classList.contains('collapsed')) collapsed.add(gid); else collapsed.delete(gid);
-          localStorage.setItem('cp_collapsed', JSON.stringify([...collapsed]));
+        const shut = collapsed.has(gid);
+        const g = html(`<section class="tool-group ${shut ? 'collapsed' : ''}"><h2><button type="button" class="gh" aria-expanded="${!shut}">${esc(groupName[gid])}${icon('chev-down', 'chev')}</button></h2><div class="tiles">${
+          list.map((t) => `<a class="tile ${CP.views[t.id] ? '' : 'soon'}" href="#/${t.id}">${duo(t.icon)}<span>${esc(t.title)}</span></a>`).join('')}</div></section>`);
+        $('.gh', g).onclick = (e) => {
+          const now = g.classList.toggle('collapsed'); e.currentTarget.setAttribute('aria-expanded', !now);
+          if (now) collapsed.add(gid); else collapsed.delete(gid);
+          CP.setPref('cp_collapsed', [...collapsed]);
         };
-        for (const t of list) {
-          $('.tiles', g).append(html(`<a class="tile ${CP.views[t.id] ? '' : 'soon'}" href="#/${t.id}" data-k="${esc(`${t.title} ${t.keywords}`.toLowerCase())}">
-            <span class="ico c-${gid}">${icon(t.icon)}</span><span>${esc(t.title)}</span></a>`));
-        }
-        groups.append(g);
+        $('.groups', wrap).append(g);
       }
-      groups.append(html('<div class="no-results hidden">No tools match your search.</div>'));
-      const side = $('.info-side', wrap);
-      side.append(html(`<div class="panel"><div class="ph">General Information</div><div class="pb"><dl>
+      const aside = $('.info-side', wrap);
+      aside.append(html(`<div class="panel"><div class="ph">General Information</div><div class="pb"><dl>
         <dt>Current User</dt><dd>${esc(acct.username)}</dd>
         <dt>Primary Domain</dt><dd><a href="http://${esc(acct.domain)}" target="_blank" rel="noopener">${esc(acct.domain)}</a></dd>
-        <dt>Shared IP Address</dt><dd>${esc(acct.ip || '')}</dd>
+        ${byId.ssl_status ? '<dt>SSL Certificate</dt><dd class="ssl">Checking…</dd>' : ''}
+        <dt>Shared IP Address</dt><dd>${esc(acct.ip || '—')}</dd>
         <dt>Home Directory</dt><dd>${esc(acct.home)}</dd>
         <dt>Last Login IP Address</dt><dd>${esc(acct.lastIp || '—')}</dd>
         <dt>Package</dt><dd>${esc(acct.package)}</dd>
-        <dt>Theme</dt><dd>${acct.theme === 'dark' ? 'Dark' : 'Light'} · <a href="#/change_style">change</a></dd>
-      </dl></div></div>`));
+        <dt>Theme</dt><dd>${acct.theme === 'dark' ? 'Dark' : 'Light'}${byId.change_style ? ' (<a href="#/change_style">change</a>)' : ''}</dd>
+      </dl><p><a href="#/server_information">Server Information</a></p></div></div>`));
+      if (byId.ssl_status) {
+        ssl().then((names) => {
+          const n = names.find((x) => x.name === acct.domain) || names[0] || { status: 'none' };
+          const [cls, text] = { valid: ['ok', 'Valid'], expiring: ['warn', 'Expires soon'], expired: ['err', 'Expired'], 'self-signed': ['warn', 'Self-signed'], none: ['err', 'Not installed'] }[n.status] || ['', n.status];
+          $('.ssl', aside).innerHTML = `<span class="badge ${cls}">${esc(text)}</span> <a href="#/ssl_status">SSL/TLS Status</a>`;
+        }).catch(() => { $('.ssl', aside).innerHTML = '<a href="#/ssl_status">SSL/TLS Status</a>'; });
+      }
       const stats = html('<div class="panel"><div class="ph">Statistics</div><div class="pb"></div></div>');
-      const u = acct.usage;
-      const rows = [
-        ['Disk Usage', u.disk, true], ['Bandwidth', u.bandwidth, true],
-        ['Addon Domains', u.addon_domains], ['Subdomains', u.sub_domains], ['Aliases', u.alias_domains],
-        ['Email Accounts', u.email_accounts], ['Forwarders', u.forwarders], ['Autoresponders', u.autoresponders],
-        ['MySQL® Databases', u.databases], ['FTP Accounts', u.ftp_accounts],
-      ];
-      for (const [label, s, isBytes] of rows) {
-        const lim = s.limit === null ? '∞' : isBytes ? CP.bytes(s.limit) : s.limit;
-        const el = html(`<div class="usage"><div class="top"><span>${esc(label)}</span><span>${esc(isBytes ? CP.bytes(s.used) : s.used)} / ${esc(lim)}</span></div></div>`);
+      for (const [label, s, isBytes] of usageRows(acct.usage)) {
+        const el = html(`<div class="usage"><div class="top"><span>${esc(label)}</span><span>${esc(isBytes ? CP.bytes(s.used) : s.used)} / ${esc(s.limit === null ? '∞' : isBytes ? CP.bytes(s.limit) : s.limit)}</span></div></div>`);
         el.append(CP.meter(s.used, s.limit || 0));
         $('.pb', stats).append(el);
       }
-      side.append(stats);
-      main.append(wrap);
-      if (search.value) filterTiles(search.value);
+      aside.append(stats);
+      const news = html('<div></div>'); main.append(news, wrap); CP.showNews(news);
+    }
+
+    // What the account's owner may know about the server; there is no tool of this name in the catalog.
+    async function serverInformation(body) {
+      const s = await CP.rpc('system.stats');
+      const rows = [['Panel', `${branding.name} ${F.VERSION || ''}`], ['Shared IP Address', acct.ip || '—'], ['Uptime', CP.duration(s.uptime)], ['Load Average', s.loadavg.map((x) => x.toFixed(2)).join(', ')],
+        ['CPU in Use', `${s.cpuPercent}%`], ['Memory', `${CP.bytes(s.memory.used)} of ${CP.bytes(s.memory.total)}`]];
+      body.append(html(`<div class="panel"><div class="pb"><dl class="kv">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl></div></div>`));
     }
 
     const route = async () => {
-      CP.clearTimers();
-      const { id, params } = CP.parseHash();
-      const main = $('#main').cloneNode(false);
-      $('#main').replaceWith(main);
-      $$('.pn-nav a').forEach((a) => a.classList.toggle('on', a.dataset.id === id));
-      if (id === 'home') { acct = await CP.rpc('account.summary').catch(() => acct); home(main); return; }
-      const t = byId[id];
-      if (!t) { main.append(html(`<div class="alert err">${F.CPANEL.some((x) => x.id === id) ? 'This feature is not enabled for your account.' : 'No such page.'}</div>`)); return; }
-      main.append(html(`<div class="page-title"><span class="ico c-${t.group}">${icon(t.icon)}</span><h1>${esc(t.title)}</h1></div>`));
+      CP.clearTimers(); frame.drawer(false);
+      const { id, params } = CP.parseHash(); const t = byId[id];
+      for (const a of $$('.side-nav a')) { const on = a.dataset.id === id; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
+      const info = id === 'server_information';
+      const title = id === 'home' ? '' : t ? t.title : info ? 'Server Information' : 'Page not found';
+      if (id === 'home') acct = await CP.rpc('account.summary').catch(() => acct);
+      if (CP.parseHash().id !== id) return; // the user has moved on meanwhile
+      const main = CP.newPage(title, `${branding.name} Panel`);
+      if (acct.demo) main.append(html('<div class="alert warn">Demo mode: you can look at everything, but changes are not saved.</div>'));
+      if (id === 'home') { home(main); return; }
+      main.append(html(`<div class="page-title">${duo(t ? t.icon : info ? 'server' : 'error')}<h1>${esc(title)}</h1></div>`));
       const body = html('<div></div>'); main.append(body);
+      if (info) { await CP.runView(serverInformation, body, 'Details of the server that hosts your account.'); return; }
+      if (!t) { body.append(html(`<div class="alert err">${F.CPANEL.some((x) => x.id === id) ? 'This feature is not enabled for your account.' : 'There is no page at this address.'}</div>`)); return; }
       const view = CP.views[id];
       if (!view) { body.append(CP.coming(t.title, t.phase)); return; }
-      try { await view(body, params, session, acct); } catch (e) { body.append(html(`<div class="alert err">${esc(e.message)}</div>`)); }
+      await CP.runView(view, body, CP.TOOL_DESC[id], params, session, acct);
     };
     CP.route = route;
     window.addEventListener('hashchange', route);

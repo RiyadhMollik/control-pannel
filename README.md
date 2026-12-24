@@ -26,8 +26,13 @@ Every hosting account is a real Linux user with its own home folder, PHP-FPM poo
 | Domains & DNS | Addon / sub / alias domains, redirects, BIND zone editor, zone templates, nameservers |
 | SSL | Keys, CSRs, certificates, install, AutoSSL with certbot |
 | Email | Postfix, Dovecot, DKIM, SpamAssassin, Sieve filters, autoresponders, Roundcube webmail |
+| Metrics | Visitors, errors, raw logs, visitor statistics, bandwidth accounting and limits, resource usage |
+| Security | Two-factor login, API tokens, SSH keys, IP blocker, leech protection, ModSecurity, ClamAV, firewall, Security Advisor |
+| Software | PHP version and settings per domain, WordPress installer, Node.js and Python apps, cron, browser terminal |
+| Server | Tweak Settings, hostname, services, IP addresses, SQL administration, notifications, hooks, package and system updates |
+| Transfers | Restore from this panel's and cPanel archives, pull accounts over SSH, turn an addon domain into an account |
 
-Planned: metrics, SSH keys, IP blocker, two-factor login, API tokens, ModSecurity, ClamAV, firewall, MultiPHP, Node.js and Python apps, terminal and cron. See the roadmap in [docs/architecture.md](docs/architecture.md#status).
+Not available: Web Disk (WebDAV), BoxTrapper, email filtering by country, DNS clusters, visitor countries, jailed shell (accounts with shell access see a normal, unprivileged shell). See the status table in [docs/architecture.md](docs/architecture.md#status).
 
 ## Architecture
 

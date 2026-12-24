@@ -35,7 +35,7 @@
         <label class="f"><span>Product Name</span><input type="text" name="name" maxlength="40" value="${esc(b.name)}"><span class="f-help">Shown on login pages, headers and browser tabs of the admin and hosting panels.</span></label>
         <label class="f"><span>Logo Letters</span><input type="text" name="short" maxlength="4" value="${esc(b.short)}"></label>
         <label class="f"><span>Accent Colour</span><input type="text" name="accent" value="${esc(b.accent)}" placeholder="#ff6c2c"></label>
-        <label class="f"><span>Header Colour</span><input type="text" name="header" value="${esc(b.header)}" placeholder="#1b2a3a"></label>
+        <label class="f"><span>Header Colour</span><input type="text" name="header" value="${esc(b.header)}" placeholder="#1d2357"></label>
       </div>
       <div class="btn-row"><button class="btn primary" type="submit">Save</button></div></div></form>`);
     f.addEventListener('submit', async (ev) => {

@@ -21,15 +21,17 @@ function visible(actor) { return actor.role === 'root' ? ['1=1', []] : ['(owner 
 function getPackage(store, name) { return parsePkg(store.get('SELECT * FROM packages WHERE name = ?', name)); }
 function canEditPackage(actor, pkg) { return actor.role === 'root' || pkg.owner === actor.name; }
 
-// Disabled features for an account (by package's feature list).
-function disabledFeatures(store, pkgName) {
+// Disabled features for an account (by package's feature list). With a username, the account's own shell
+// setting (Manage Shell Access) counts instead of the package's.
+function disabledFeatures(store, pkgName, username = null) {
   const pkg = getPackage(store, pkgName);
   const list = store.get('SELECT disabled FROM feature_lists WHERE name = ?', pkg ? pkg.featureList : 'default');
   const disabled = new Set(list ? JSON.parse(list.disabled) : []);
   // The special "disabled" list switches features off for every account.
   const global = store.get("SELECT disabled FROM feature_lists WHERE name = 'disabled'");
   if (global) for (const f of JSON.parse(global.disabled)) disabled.add(f);
-  if (pkg && !pkg.limits.shell) { disabled.add('terminal'); disabled.add('ssh_access'); }
+  const own = username ? store.get('SELECT shell FROM accounts WHERE username = ?', username) : null;
+  if (own ? !own.shell : pkg && !pkg.limits.shell) { disabled.add('terminal'); disabled.add('ssh_access'); }
   return disabled;
 }
 
@@ -57,7 +59,7 @@ const ops = {
       const finalName = actor.role === 'reseller' && !name.startsWith(`${actor.name}_`) ? `${actor.name}_${name}` : name;
       if (!store.get('SELECT name FROM feature_lists WHERE name = ?', featureList)) throw httpError(400, 'No such feature list');
       if (actor.role !== 'root' && limits.shell) throw httpError(403, 'Only root can grant shell access');
-      return store.tx(() => {
+      return store.tx(() => require('./resellers').withinTotals(store, actor, () => {
         if (original) {
           const pkg = getPackage(store, original);
           if (!pkg) throw httpError(404, 'No such package');
@@ -70,7 +72,7 @@ const ops = {
           store.run('INSERT INTO packages (name, owner, limits, feature_list, created) VALUES (?,?,?,?,?)', finalName, actor.name, JSON.stringify(limits), featureList, Date.now());
         }
         return getPackage(store, finalName);
-      });
+      }));
     },
   },
   'packages.delete': {

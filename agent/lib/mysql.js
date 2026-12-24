@@ -19,8 +19,34 @@ function prefixPattern(prefix) {
   return `\`${prefix}\\_%\``;
 }
 
+// The agent logs in over the socket without a password, as root while root uses auth_socket. Once root
+// has a password (Change Database Root Password) it uses AGENT, a login only the system's root can take.
+const AGENT = 'cp_agent';
+let user = 'root';
+// Queries go in on stdin: arguments (and so new passwords) would be visible to every user in the process list.
+const client = (u, query) => run('mysql', ['--protocol=socket', `-u${u}`, '--batch', '--skip-column-names'], { timeout: 60000, input: query });
+async function exec(query) {
+  const r = await client(user, query);
+  if (r.ok || !/^ERROR (1045|1698) .*Access denied/m.test(r.stderr)) return r;
+  const other = user === 'root' ? AGENT : 'root';
+  const again = await client(other, query);
+  if (!again.ok && /^ERROR (1045|1698) .*Access denied/m.test(again.stderr)) return r;
+  user = other;
+  return again;
+}
+// The login that works right now, for mysqldump and mysqlcheck.
+async function adminUser() { await exec('SELECT 1'); return user; }
+// Creates (or repairs) the agent's own login and proves that it works.
+async function ensureAgent() {
+  await sql(`CREATE USER IF NOT EXISTS '${AGENT}'@'localhost' IDENTIFIED WITH auth_socket AS 'root'`);
+  await sql(`ALTER USER '${AGENT}'@'localhost' IDENTIFIED WITH auth_socket AS 'root' ACCOUNT UNLOCK`);
+  await sql(`GRANT ALL PRIVILEGES ON *.* TO '${AGENT}'@'localhost' WITH GRANT OPTION`);
+  const r = await client(AGENT, 'SELECT CURRENT_USER()');
+  if (!r.ok || r.stdout.trim() !== `${AGENT}@localhost`) throw httpError(500, 'The panel could not set up its own database login, so nothing was changed');
+}
+
 async function sql(query, { allowFail = false } = {}) {
-  const r = await run('mysql', ['--protocol=socket', '-uroot', '--batch', '--skip-column-names', '-e', query], { timeout: 60000 });
+  const r = await exec(query);
   if (!r.ok) {
     if (allowFail) return null;
     throw httpError(502, `MySQL: ${(r.stderr || '').replace(/^mysql: \[Warning\].*\n?/m, '').trim()}`);
@@ -32,4 +58,4 @@ async function sql(query, { allowFail = false } = {}) {
 }
 async function available() { return (await sql('SELECT 1', { allowFail: true })) !== null; }
 
-module.exports = { sql, lit, ident, prefixPattern, available };
+module.exports = { sql, lit, ident, prefixPattern, available, adminUser, ensureAgent, AGENT };

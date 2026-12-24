@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "Self-hosted cPanel-style control panel: files, MySQL, cron, processes, and Node/Python/Django/PHP/WordPress hosting",
   "main": "server.js",
-  "scripts": { "start": "node server.js" },
-  "engines": { "node": ">=18" },
+  "scripts": { "start": "node server.js", "test": "node --test" },
+  "engines": { "node": ">=22.13" },
   "license": "MIT"
 }

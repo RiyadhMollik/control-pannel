@@ -231,7 +231,7 @@
     const opt = (list, cur) => list.map(([k, t]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${t}</option>`).join('');
     const draw = () => {
       $('.rules', body).innerHTML = rules.map((r, i) => `<div class="input-group f" data-i="${i}"><select data-k="part">${opt(PARTS, r.part)}</select>
-        <input type="text" data-k="header" placeholder="Header" value="${esc(r.header || '')}" ${r.part === 'header' ? '' : 'hidden'} style="max-width:130px">
+        <input type="text" data-k="header" placeholder="Header" value="${esc(r.header || '')}" ${r.part === 'header' ? '' : 'hidden'} data-w="s">
         <select data-k="op">${opt(OPS, r.op)}</select><input type="text" data-k="value" value="${esc(r.value)}">
         <button type="button" class="btn small danger" data-del="r${i}" aria-label="Remove rule">${icon('trash')}</button></div>`).join('');
       $('.acts', body).innerHTML = acts.map((a, i) => `<div class="input-group f" data-a="${i}"><select data-k="type">${opt(ACTS, a.type)}</select>
@@ -335,7 +335,7 @@
 
   // ---------------------------------------------------------------- Track Delivery
   CP.views.track_delivery = async (root) => {
-    const bar = html(`<form class="btn-row"><input type="search" name="q" placeholder="Address or text" style="max-width:260px">
+    const bar = html(`<form class="btn-row"><input type="search" name="q" placeholder="Address or text" data-w="m">
       <select name="status"><option value="all">All results</option><option value="sent">Delivered</option><option value="deferred">Deferred</option><option value="bounced">Bounced</option><option value="rejected">Rejected</option></select>
       <button class="btn primary">Run Report</button></form>`);
     const t = CP.table({
@@ -401,8 +401,8 @@
     }));
     async function purge(x) {
       const body = html(`<form><p>Delete messages in <b>${esc(x.name)}</b>:</p><div class="choice">
-        <label><input type="radio" name="w" value="old" checked> older than <input type="number" name="days" value="365" min="1" style="width:80px"> days</label>
-        <label><input type="radio" name="w" value="big"> larger than <input type="number" name="kb" value="10240" min="1" style="width:90px"> KB</label>
+        <label><input type="radio" name="w" value="old" checked> older than <input type="number" name="days" value="365" min="1" data-w="xs"> days</label>
+        <label><input type="radio" name="w" value="big"> larger than <input type="number" name="kb" value="10240" min="1" data-w="xs"> KB</label>
         <label><input type="radio" name="w" value="all"> all ${x.messages} messages</label></div><p class="small muted">Deleted messages cannot be recovered.</p></form>`);
       const ok = await CP.modal({ title: 'Delete Messages', body, buttons: [{ label: 'Cancel', value: false }, { label: 'Delete', cls: 'danger', action: (b) => {
         const v = CP.formData(b);

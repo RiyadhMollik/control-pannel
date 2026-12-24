@@ -109,13 +109,9 @@ const ops = {
     schema: v.obj({}),
     async handler(_, ctx) {
       assertQuota(ctx);
-      const { sock, leftover } = ctx.stream;
-      const child = spawnAs(ctx.actor.name, 'homeRestore', {});
-      child.stdin.on('error', () => {}); child.stdout.resume();
-      if (leftover.length) child.stdin.write(leftover);
-      sock.pipe(child.stdin); sock.resume();
-      await child.done;
-      return { ok: true };
+      const restore = require('../lib/restore'); const tar = require('../lib/tar');
+      const s = await restore.writeHome(ctx.actor.name, tar.entries(tar.gunzip(require('./backups').streamBody(ctx)), restore.limits()));
+      return { ok: true, files: s.files, skipped: s.skipped, htaccess: s.htaccess.length };
     },
   },
 

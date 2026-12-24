@@ -14,36 +14,123 @@
   }
   CP.openCpanel = openCpanel;
 
-  function accountTable(rows, { onChange } = {}) {
-    return CP.table({
-      search: true, searchKeys: ['domain', 'username', 'ip', 'email', 'package', 'owner'], empty: 'No accounts yet.',
-      columns: [
-        { key: 'domain', label: 'Domain', render: (a) => `<a href="http://${esc(a.domain)}" target="_blank" rel="noopener">${esc(a.domain)}</a>${a.suspended ? ' <span class="badge err">suspended</span>' : ''}` },
-        { key: 'ip', label: 'IP Address' },
-        { key: 'username', label: 'Username' },
-        { key: 'email', label: 'Contact Email' },
-        { key: 'created', label: 'Setup Date', render: (a) => `<span class="nowrap">${esc(new Date(a.created).toLocaleDateString())}</span>` },
-        { key: 'package', label: 'Package' },
-        { key: 'owner', label: 'Owner' },
-        { key: 'diskUsed', label: 'Disk Used', render: (a) => `${CP.bytes(a.diskUsed)} / ${a.limits.disk_mb === null ? '∞' : CP.mb(a.limits.disk_mb)}` },
-        { key: 'x', label: 'Actions', sort: false, cls: 'actions', render: (a) => CP.actions([
-          { label: 'Hosting Panel', icon: 'webmail', onClick: () => openCpanel(a.username) },
-          { label: 'Modify', onClick: () => CP.go('modify_account', { user: a.username }) },
-          { label: a.suspended ? 'Unsuspend' : 'Suspend', onClick: () => CP.go('suspend_account', { user: a.username }) },
-          { label: 'Terminate', cls: 'link danger-text', onClick: () => CP.go('terminate_account', { user: a.username }) },
-        ]) },
-      ],
-      rows, tools: onChange ? undefined : undefined,
+  // ---------- pieces shared by the account, reseller, transfer and email views ----------
+  const reload = () => CP.route();
+  const panel = (title, { flush = false, cls = '' } = {}) => {
+    const el = html(`<div class="panel ${cls}">${title ? `<div class="ph">${esc(title)}</div>` : ''}<div class="pb ${flush ? 'flush' : ''}"></div></div>`);
+    el.body = $('.pb', el); return el;
+  };
+  // Runs `fn(values, button)` when a form is submitted; errors appear next to their field.
+  const onSubmit = (form, fn) => form.addEventListener('submit', async (ev) => {
+    ev.preventDefault(); CP.clearErrors(form);
+    const btn = ev.submitter || $('button[type=submit]', form);
+    try { await CP.busy(btn, () => fn(CP.formData(form), btn)); } catch (e) { CP.showError(form, e); }
+  });
+  // Runs `fn` from a button outside a form; errors become a toast.
+  const onClick = (btn, fn) => { btn.onclick = async () => { try { await CP.busy(btn, fn); } catch (e) { CP.fail(e); } }; return btn; };
+  // A table with a check box on every row. `picked()` gives the chosen keys.
+  function selectTable({ rows, key = 'username', columns, empty, searchKeys, tools, checked = [], label = (r) => r[key] }) {
+    const set = new Set(checked);
+    const count = html('<span class="small muted nowrap" role="status"></span>'); const show = () => { count.textContent = `${set.size} selected`; };
+    const bar = html('<div class="row"><button type="button" class="btn sm all">Select All</button><button type="button" class="btn sm none">Select None</button></div>'); bar.append(count);
+    if (tools) bar.append(...[].concat(tools));
+    const t = CP.table({
+      search: true, searchKeys, empty, rows, tools: bar,
+      columns: [{ key: '_pick', label: '', sort: false, render: (r) => {
+        const c = html(`<input type="checkbox" aria-label="Select ${esc(label(r))}">`); c.checked = set.has(r[key]);
+        c.onchange = () => { if (c.checked) set.add(r[key]); else set.delete(r[key]); show(); }; return c;
+      } }, ...columns],
     });
+    const all = (on) => { set.clear(); if (on) rows.forEach((r) => set.add(r[key])); t.update(rows); show(); };
+    $('.all', bar).onclick = () => all(true); $('.none', bar).onclick = () => all(false); show();
+    const update = t.update; t.update = (list) => { rows = list; update(list); };
+    t.picked = () => rows.filter((r) => set.has(r[key])).map((r) => r[key]);
+    t.need = () => { const p = t.picked(); if (!p.length) throw new Error('Select at least one row first.'); return p; };
+    return t;
   }
+  const accountCols = [
+    { key: 'domain', label: 'Domain' }, { key: 'username', label: 'Username' }, { key: 'owner', label: 'Owner' },
+  ];
+  const statusBadge = (on, yes, no, cls = 'ok') => `<span class="badge ${on ? cls : ''}">${esc(on ? yes : no)}</span>`;
+  const options = (list, cur) => list.map((x) => `<option value="${esc(x)}" ${x === cur ? 'selected' : ''}>${esc(x)}</option>`).join('');
+  CP.kit = { panel, onSubmit, onClick, selectTable, accountCols, statusBadge, options, reload };
 
-  CP.views.list_accounts = async (root) => {
-    const rows = await rpc('accounts.list');
-    const tools = html(`<a class="btn primary sm" href="#/create_account">${icon('plus')} Create a New Account</a>`);
-    const panel = html('<div class="panel"><div class="pb flush"></div></div>');
-    const t = accountTable(rows); t.querySelector('.table-tools').append(tools);
-    panel.querySelector('.pb').append(t);
-    root.append(html(`<p class="lead">${rows.length} account(s) on this server.</p>`), panel);
+  // ---------- List Accounts ----------
+  const FIELDS = [['all', 'All fields'], ['domain', 'Domain'], ['username', 'Username'], ['owner', 'Owner'], ['package', 'Package'], ['ip', 'IP address']];
+  function accountDetail(a, pkgs, done) {
+    const el = html(`<div class="acct-detail">
+      <form class="pwf"><h3>Change Password</h3><div class="pw"></div><button class="btn sm primary" type="submit">Change Password</button></form>
+      <form class="qf"><h3>Limits</h3><div class="lims"></div><button class="btn sm primary" type="submit">Save Limits</button></form>
+      <div><form class="pf"><h3>Package</h3><div class="input-group"><select name="package" aria-label="Package">${options(pkgs.map((p) => p.name), a.package)}</select><button class="btn" type="submit">Change</button></div></form>
+        <form class="sf"><h3>${a.suspended ? 'Suspended' : 'Suspension'}</h3>${a.suspended ? `<p class="small">Reason: ${esc(a.suspendReason || '(none given)')}</p><button class="btn sm ok" type="submit">Unsuspend</button>`
+    : '<label class="f"><span>Reason</span><input type="text" name="reason" maxlength="200"></label><button class="btn sm danger" type="submit">Suspend</button>'}</form></div>
+      <div><h3>Details</h3><dl class="kv small"><dt>Contact email</dt><dd>${esc(a.email || 'none')}</dd><dt>Home</dt><dd>${esc(a.home)}</dd><dt>PHP</dt><dd>${esc(a.php || '—')}</dd><dt>Shell</dt><dd>${a.shell ? 'on' : 'off'}</dd>
+        <dt>Last login</dt><dd>${esc(a.lastLogin ? CP.date(a.lastLogin) : 'never')}</dd></dl>
+        <div class="btn-row"><a class="btn sm" href="#/modify_account?user=${esc(a.username)}">Modify Account</a><a class="btn sm" href="#/terminate_account?user=${esc(a.username)}">Terminate…</a></div></div></div>`);
+    $('.pw', el).append(CP.passwordField('password', 'New Password'));
+    $('.lims', el).append(CP.limitField('disk_mb', 'Disk Quota', a.limits.disk_mb, { unit: 'MB' }), CP.limitField('bw_mb', 'Monthly Bandwidth', a.limits.bw_mb, { unit: 'MB' }));
+    onSubmit($('.pwf', el), async (d) => { CP.checkConfirm($('.pwf', el)); await rpc('accounts.setPassword', { username: a.username, password: d.password }); $('.pwf', el).reset(); CP.toast(`Password of ${a.username} changed`); });
+    onSubmit($('.qf', el), async () => { await rpc('accounts.setLimits', { username: a.username, disk_mb: CP.readLimit(el, 'disk_mb'), bw_mb: CP.readLimit(el, 'bw_mb') }); CP.toast('Limits saved'); await done(); });
+    onSubmit($('.pf', el), async (d) => { await rpc('accounts.modify', { username: a.username, email: a.email || '', package: d.package }); CP.toast('Package changed'); await done(); });
+    onSubmit($('.sf', el), async (d) => {
+      if (a.suspended) await rpc('accounts.unsuspend', { username: a.username });
+      else {
+        if (!(await CP.confirm('Suspend account', `Suspend <b>${esc(a.username)}</b>? Its website shows a suspension page and all logins stop working.`, { label: 'Suspend', danger: true }))) return;
+        await rpc('accounts.suspend', { username: a.username, reason: d.reason || '' });
+      }
+      CP.toast(a.suspended ? 'Account unsuspended' : 'Account suspended'); await done();
+    });
+    return el;
+  }
+  CP.views.list_accounts = async (root, params) => {
+    let [rows, pkgs] = await Promise.all([rpc('accounts.list'), rpc('packages.list')]);
+    const st = { q: params.q || '', field: 'all', per: CP.pref('cp.accounts.per', 25), page: 0, sort: 'domain', dir: 1, open: null };
+    const box = panel('', { flush: true });
+    const tools = html(`<div class="table-tools"><input type="search" placeholder="Search accounts" aria-label="Search accounts" value="${esc(st.q)}"><select data-w="s" aria-label="Search in">${FIELDS.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select>
+      <span class="small muted count" role="status"></span><span class="spacer"></span><label class="check small">Per page&nbsp;<select data-w="xs" class="per">${[10, 25, 50, 100, 500].map((n) => `<option ${n === st.per ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      <a class="btn primary sm" href="#/create_account">${icon('plus')} Create a New Account</a></div>`);
+    const cols = [['domain', 'Domain'], ['ip', 'IP Address'], ['username', 'Username'], ['email', 'Contact Email'], ['created', 'Setup Date'], ['disk', 'Disk Used / Quota'], ['bw', 'Bandwidth / Limit'], ['package', 'Package'], ['owner', 'Owner']];
+    const table = html(`<table class="t dense"><thead><tr><th><span class="sr-only">Details</span></th>${cols.map(([k, l]) => `<th class="sortable" tabindex="0" data-k="${k}">${l}</th>`).join('')}<th><span class="sr-only">Hosting panel</span></th></tr></thead><tbody></tbody></table>`);
+    const wrap = html('<div class="t-wrap"></div>'); wrap.append(table);
+    const pager = html('<div class="table-tools pager"><button class="btn sm prev">Previous</button><span class="small at"></span><button class="btn sm next">Next</button><span class="spacer"></span><span class="small muted"><i class="key-susp"></i> Suspended account</span></div>');
+    box.body.append(tools, wrap, pager); root.append(box);
+    const val = (a, k) => (k === 'disk' ? a.diskUsed : k === 'bw' ? a.bwUsed : a[k] || '');
+    const refresh = async () => { rows = await rpc('accounts.list'); draw(); };
+    function draw() {
+      const q = st.q.trim().toLowerCase(); const keys = st.field === 'all' ? ['domain', 'username', 'owner', 'package', 'ip', 'email'] : [st.field];
+      const list = rows.filter((a) => !q || keys.some((k) => String(a[k] || '').toLowerCase().includes(q))).sort((a, b) => { const x = val(a, st.sort); const y = val(b, st.sort); return (x > y ? 1 : x < y ? -1 : 0) * st.dir; });
+      const pages = Math.max(1, Math.ceil(list.length / st.per)); st.page = Math.min(st.page, pages - 1); const from = st.page * st.per;
+      $('.count', tools).textContent = q ? `${list.length} of ${rows.length} accounts` : `${rows.length} account(s)`;
+      $('.at', pager).textContent = list.length ? `${from + 1}–${Math.min(from + st.per, list.length)} of ${list.length} (page ${st.page + 1} of ${pages})` : '';
+      $('.prev', pager).disabled = st.page === 0; $('.next', pager).disabled = st.page >= pages - 1;
+      for (const th of CP.$$('th[data-k]', table)) { if (th.dataset.k === st.sort) th.setAttribute('aria-sort', st.dir > 0 ? 'ascending' : 'descending'); else th.removeAttribute('aria-sort'); }
+      const tb = $('tbody', table); tb.innerHTML = '';
+      if (!list.length) { tb.append(html(`<tr><td class="empty" colspan="${cols.length + 2}">${rows.length ? 'No matches.' : 'No accounts yet.'}</td></tr>`)); return; }
+      for (const a of list.slice(from, from + st.per)) {
+        const over = (used, mb) => (mb !== null && used > mb * 1048576 ? ' class="over"' : '');
+        const tr = html(`<table><tbody><tr class="${a.suspended ? 'suspended' : ''}"><td><button class="btn link expand" aria-expanded="false" aria-label="Actions for ${esc(a.username)}">+</button></td>
+          <td><a href="http://${esc(a.domain)}" target="_blank" rel="noopener">${esc(a.domain)}</a>${a.suspended ? ' <span class="badge err">suspended</span>' : ''}</td><td>${esc(a.ip)}</td><td>${esc(a.username)}</td><td>${esc(a.email || '')}</td>
+          <td class="nowrap">${esc(new Date(a.created).toLocaleDateString())}</td><td class="nowrap"><span${over(a.diskUsed, a.limits.disk_mb)}>${esc(CP.bytes(a.diskUsed))}</span> / ${esc(CP.mb(a.limits.disk_mb))}</td><td class="nowrap"><span${over(a.bwUsed, a.limits.bw_mb)}>${esc(CP.bytes(a.bwUsed))}</span> / ${esc(CP.mb(a.limits.bw_mb))}</td>
+          <td>${esc(a.package)}</td><td>${esc(a.owner)}</td><td class="actions"><button class="btn sm cp" title="Open the hosting panel of ${esc(a.username)}" aria-label="Open the hosting panel of ${esc(a.username)}">${icon('webmail')} Panel</button></td></tr></tbody></table>`).querySelector('tr');
+        $('.cp', tr).onclick = () => openCpanel(a.username); tb.append(tr);
+        const x = $('.expand', tr); let more = null;
+        const toggle = (on) => {
+          if (more) { more.remove(); more = null; }
+          if (on) { more = document.createElement('tr'); more.className = 'detail'; const td = document.createElement('td'); td.colSpan = cols.length + 2; td.append(accountDetail(a, pkgs, refresh)); more.append(td); tr.after(more); }
+          x.textContent = on ? '−' : '+'; x.setAttribute('aria-expanded', on); st.open = on ? a.username : st.open === a.username ? null : st.open;
+        };
+        x.onclick = () => toggle(!more); if (st.open === a.username) toggle(true);
+      }
+    }
+    $('input', tools).oninput = (e) => { st.q = e.target.value; st.page = 0; draw(); };
+    $('select', tools).onchange = (e) => { st.field = e.target.value; st.page = 0; draw(); };
+    $('.per', tools).onchange = (e) => { st.per = Number(e.target.value); st.page = 0; CP.setPref('cp.accounts.per', st.per); draw(); };
+    $('.prev', pager).onclick = () => { st.page--; draw(); }; $('.next', pager).onclick = () => { st.page++; draw(); };
+    for (const th of CP.$$('th[data-k]', table)) {
+      th.onclick = () => { st.dir = st.sort === th.dataset.k ? -st.dir : 1; st.sort = th.dataset.k; draw(); };
+      th.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); th.onclick(); } };
+    }
+    draw();
   };
   CP.views.list_suspended = async (root) => {
     const rows = await rpc('accounts.list', { suspended: true });
@@ -149,7 +236,6 @@
     sel.onchange = () => { history.replaceState(null, '', `#/${CP.parseHash().id}?user=${encodeURIComponent(sel.value)}`); show(); };
     await show();
   }
-  const reload = () => window.dispatchEvent(new HashChangeEvent('hashchange'));
 
   CP.views.modify_account = (root, params, session) => pick(root, params, 'Modify an Account', async (body, a) => {
     const [pkgs, resellers] = await Promise.all([rpc('packages.list'), session.actor.role === 'root' ? rpc('resellers.list') : []]);

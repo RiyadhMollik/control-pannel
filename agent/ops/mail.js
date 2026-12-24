@@ -52,6 +52,7 @@ async function createBox(ctx, { local, domain, password, quota_mb }) {
   if (!v.RE.email.test(address)) throw Object.assign(ctx.httpError(400, 'That email address is not valid'), { field: 'local' });
   if (ctx.store.get('SELECT 1 FROM email_accounts WHERE address = ?', address)) throw Object.assign(ctx.httpError(409, `${address} already exists`), { field: 'local' });
   if (ctx.store.get("SELECT 1 FROM email_forwarders WHERE source = ? AND kind != 'address'", address)) throw Object.assign(ctx.httpError(409, `${address} is set to discard mail; remove that forwarder first`), { field: 'local' });
+  if (require('./mailplus').exists(ctx.store, address)) throw Object.assign(ctx.httpError(409, `${address} is a mailing list`), { field: 'local' });
   const lim = limits(ctx).email_accounts;
   if (lim !== null && count(ctx, 'SELECT COUNT(*) n FROM email_accounts WHERE account = ?', ctx.actor.name) >= lim) throw ctx.httpError(403, `Your package allows ${lim} email account(s)`);
   checkQuota(ctx, quota_mb);
@@ -65,6 +66,7 @@ async function addForwarder(ctx, { address, kind, dest }) {
   const [local, domain] = address.split('@');
   myDomain(ctx, domain);
   if (!mail.LOCAL.test(local)) throw Object.assign(ctx.httpError(400, 'That address is not valid'), { field: 'address' });
+  if (require('./mailplus').exists(ctx.store, address)) throw Object.assign(ctx.httpError(409, `${address} is a mailing list`), { field: 'address' });
   const lim = limits(ctx).forwarders;
   if (lim !== null && count(ctx, 'SELECT COUNT(*) n FROM email_forwarders WHERE account = ?', ctx.actor.name) >= lim) throw ctx.httpError(403, `Your package allows ${lim} forwarder(s)`);
   if (kind === 'address') {
@@ -593,4 +595,4 @@ function start({ store }) {
   setInterval(() => { try { mail.writeSso(store); } catch { /* ignore */ } }, 10 * 60 * 1000).unref();
 }
 
-module.exports = { ops, start };
+module.exports = { ops, start, deliverability, checkFilter, lookup };

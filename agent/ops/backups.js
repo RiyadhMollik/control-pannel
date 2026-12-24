@@ -9,10 +9,19 @@ const mysql = require('../lib/mysql');
 const linux = require('../lib/linux');
 const { runAs, spawnAs } = require('../lib/runas');
 const bk = require('../lib/acctbackup');
+const restore = require('../lib/restore');
 
 const DEFAULTS = { enabled: false, schedule: 'daily', weekday: 0, monthday: 1, hour: 2, retention: 7, destination: '/backup', databases: true };
 const config = (store) => ({ ...DEFAULTS, ...store.setting('backup_config', {}) });
 const stamp = (t = new Date()) => t.toISOString().slice(0, 19).replace('T', '_').replace(/:/g, '-');
+const dateS = v.str({ re: /^\d{4}-\d{2}-\d{2}$/ });
+const pathS = v.str({ min: 1, max: 4096, trim: false });
+function serverBackup(ctx, date, account) {
+  const file = path.join(config(ctx.store).destination, date, 'accounts', `${account}.tar.gz`);
+  if (!fs.existsSync(file)) throw ctx.httpError(404, 'No such backup');
+  return file;
+}
+function needAccount(ctx, account) { if (!ctx.store.get('SELECT 1 FROM accounts WHERE username = ?', account)) throw ctx.httpError(404, `The account ${account} no longer exists. Restore the whole account in Backup Restoration.`); }
 const dbName = v.str({ re: /^[a-z0-9_]{1,64}$/ });
 
 // Body of a stream-in connection (leftover bytes + the rest of the socket) as one readable.
@@ -25,15 +34,18 @@ function streamBody(ctx) {
 }
 function ownDb(ctx, db) { if (!db.startsWith(`${ctx.actor.name}_`)) throw ctx.httpError(403, `${db} does not belong to your account`); return db; }
 
-// Recreates a missing account from backup metadata (used by Admin panel restore).
-async function recreate(ctx, meta) {
+// Recreates a missing account from backup settings, which lib/restore.js has already checked.
+async function recreate(ctx, meta, { password: newPw = null } = {}) {
   const a = meta.account;
   const pkg = ctx.store.get('SELECT name FROM packages WHERE name = ?', a.package) ? a.package : 'default';
-  const tmpPw = `R${require('crypto').randomBytes(18).toString('base64url')}!9a`;
+  const tmpPw = newPw || `R${require('crypto').randomBytes(18).toString('base64url')}!9a`;
   await require('./accounts').ops['accounts.create'].handler({ domain: a.domain, username: a.username, password: tmpPw, email: a.email || '', package: pkg, owner: undefined }, ctx);
   // Put back the original panel password, settings and FTP accounts.
-  ctx.store.run('UPDATE accounts SET password_hash = ?, theme = ?, overrides = ?, owner = ? WHERE username = ?', a.password_hash, a.theme || 'light', a.overrides || '{}',
+  if (a.password_hash) ctx.store.run('UPDATE accounts SET password_hash = ? WHERE username = ?', a.password_hash, a.username);
+  if (meta.systemPassword) await linux.setPasswordHash(a.username, meta.systemPassword);
+  ctx.store.run('UPDATE accounts SET theme = ?, overrides = ?, owner = ? WHERE username = ?', a.theme || 'light', a.overrides || '{}',
     ctx.store.get('SELECT 1 FROM admins WHERE username = ?', a.owner) ? a.owner : 'root', a.username);
+  if (a.created) ctx.store.run('UPDATE accounts SET created = ? WHERE username = ?', a.created, a.username);
   for (const f of meta.ftp || []) {
     ctx.store.run('INSERT OR IGNORE INTO ftp_accounts (login, account, dir, quota_mb, hash, created) VALUES (?,?,?,?,?,?)', f.login, a.username, f.dir, f.quota_mb, f.hash, f.created);
   }
@@ -119,6 +131,7 @@ async function restoreConfig(ctx, user, meta) {
     store.run('INSERT INTO mail_filters (account, scope, name, match, rules, actions, enabled, position, created) VALUES (?,?,?,?,?,?,?,?,?)',
       user, f.scope, f.name, f.match, f.rules, f.actions, f.enabled, f.position, f.created || Date.now());
   }
+  require('./mailplus').restoreLists(store, user, meta.lists || []);
   const mailLib = require('../lib/mail');
   if (mailLib.available()) {
     for (const k of em.dkim || []) if (mine(k.domain)) mailLib.restoreDkimKey(k.domain, k.key);
@@ -147,9 +160,11 @@ async function runAll(store, { reason = 'scheduled' } = {}) {
     try {
       fs.mkdirSync(dest, { recursive: true, mode: 0o700 });
       fs.chmodSync(cfg.destination, 0o700);
+      const skip = new Set(store.setting('backup_skip', []));
       for (const { username } of store.all('SELECT username FROM accounts ORDER BY username')) {
+        if (skip.has(username)) { log(`${username}: left out (Backup User Selection)`); continue; }
         try {
-          const r = await bk.createBackup(store, username, path.join(dest, `${username}.tar.gz`), (l) => log(`${username}: ${l}`));
+          const r = await bk.createBackup(store, username, path.join(dest, `${username}.tar.gz`), (l) => log(`${username}: ${l}`), { databases: cfg.databases });
           log(`${username}: done (${(r.size / 1048576).toFixed(1)} MB)`); n++;
         } catch (e) { ok = false; log(`${username}: FAILED ${e.message}`); }
       }
@@ -159,6 +174,7 @@ async function runAll(store, { reason = 'scheduled' } = {}) {
     } catch (e) { ok = false; log(`FAILED: ${e.message}`); }
     store.run('UPDATE backup_runs SET finished = ?, ok = ?, accounts = ? WHERE id = ?', Date.now(), ok ? 1 : 0, n, id);
     store.setSetting('backup_last_day', day);
+    if (!ok) await require('../lib/notify').notify(store, 'backup_failed', { subject: 'The server backup had errors', body: store.get('SELECT log FROM backup_runs WHERE id = ?', id).log.slice(-6000) });
   })().finally(() => { running = null; });
   return id;
 }
@@ -275,18 +291,117 @@ const ops = {
   },
   'backups.restore': {
     role: 'root',
-    schema: v.obj({ date: v.str({ re: /^\d{4}-\d{2}-\d{2}$/ }), account: v.str({ re: v.RE.username }) }),
+    schema: v.obj({ date: dateS, account: v.str({ re: v.RE.username }) }),
     target: (a) => `${a.account} from ${a.date}`,
     async handler({ date, account }, ctx) {
-      const file = path.join(config(ctx.store).destination, date, 'accounts', `${account}.tar.gz`);
-      if (!fs.existsSync(file)) throw ctx.httpError(404, 'No such backup');
       const log = [];
-      await bk.restoreBackup(ctx.store, file, (l) => log.push(l), { recreate: (meta) => recreate(ctx, meta) });
-      await require('./ftp').rebuild(ctx.store);
+      await restore.restoreAccount(ctx, serverBackup(ctx, date, account), { trusted: true, overwrite: true, expect: account, log: (l) => log.push(l) });
       return { log };
     },
   },
+
+  // ---------- Backup User Selection ----------
+  'backups.users': {
+    role: 'root', read: true,
+    schema: v.obj({}),
+    handler(_, { store }) {
+      const skip = new Set(store.setting('backup_skip', []));
+      const last = lastBackups(store);
+      return { enabled: config(store).enabled, accounts: store.all('SELECT username, domain, owner, package, disk_used, suspended FROM accounts ORDER BY username')
+        .map((a) => ({ username: a.username, domain: a.domain, owner: a.owner, package: a.package, diskUsed: a.disk_used, suspended: !!a.suspended, backup: !skip.has(a.username), last: last.get(a.username) || null })) };
+    },
+  },
+  'backups.setUsers': {
+    role: 'root',
+    schema: v.obj({ skip: v.arr(v.str({ re: v.RE.username }), { max: 20000 }) }),
+    target: (a) => `${a.skip.length} account(s) left out`,
+    handler({ skip }, { store }) { store.setSetting('backup_skip', [...new Set(skip)].filter((u) => store.get('SELECT 1 FROM accounts WHERE username = ?', u))); },
+  },
+
+  // ---------- File and Directory Restoration (admin panel) ----------
+  'backups.contents': {
+    role: 'root', read: true,
+    schema: v.obj({ date: dateS, account: v.str({ re: v.RE.username }), path: v.optional(pathS, '/') }),
+    async handler({ date, account, path: p }, ctx) {
+      const file = serverBackup(ctx, date, account); const ix = await restore.index(file);
+      const boxes = ((ix.meta && ix.meta.email && ix.meta.email.accounts) || []).map((b) => String(b.address));
+      return { ...(await restore.listDir(file, p)), databases: ix.databases, mailboxes: boxes };
+    },
+  },
+  'backups.restoreFiles': {
+    role: 'root',
+    schema: v.obj({ date: dateS, account: v.str({ re: v.RE.username }), paths: v.arr(pathS, { min: 1, max: 200 }) }),
+    target: (a) => `${a.account} from ${a.date}`,
+    handler({ date, account, paths }, ctx) { needAccount(ctx, account); return restore.restorePaths(account, serverBackup(ctx, date, account), paths); },
+  },
+  'backups.restoreDatabase': {
+    role: 'root',
+    schema: v.obj({ date: dateS, account: v.str({ re: v.RE.username }), db: dbName }),
+    target: (a) => `${a.db} from ${a.date}`,
+    handler({ date, account, db }, ctx) { needAccount(ctx, account); return restore.restoreDatabase(account, serverBackup(ctx, date, account), db); },
+  },
+  'backups.restoreMailbox': {
+    role: 'root',
+    schema: v.obj({ date: dateS, account: v.str({ re: v.RE.username }), address: v.str({ re: v.RE.email, lower: true }) }),
+    target: (a) => `${a.address} from ${a.date}`,
+    async handler({ date, account, address }, ctx) {
+      needAccount(ctx, account);
+      const file = serverBackup(ctx, date, account); const { meta } = await restore.index(file);
+      const box = restore.sanitize(ctx, meta, { trusted: true }).meta.email.accounts.find((b) => b.address === address);
+      if (!box) throw ctx.httpError(404, 'That mailbox is not in the backup');
+      if (!ctx.store.get('SELECT 1 FROM domains WHERE domain = ? AND account = ?', box.domain, account)) throw ctx.httpError(409, `${box.domain} is no longer on this account`);
+      const cur = ctx.store.get('SELECT account FROM email_accounts WHERE address = ?', address);
+      const stats = await restore.restorePaths(account, file, [`/mail/${box.domain}/${box.local}`]);
+      const mailLib = require('../lib/mail');
+      if (!cur) {
+        ctx.store.run('INSERT INTO email_accounts (address, account, domain, local, password_hash, quota_mb, suspend_login, suspend_incoming, suspend_outgoing, created) VALUES (?,?,?,?,?,?,?,?,?,?)',
+          box.address, account, box.domain, box.local, box.password_hash, box.quota_mb, box.suspend_login ? 1 : 0, box.suspend_incoming ? 1 : 0, box.suspend_outgoing ? 1 : 0, box.created);
+        await mailLib.writeSieve(ctx.store, address); await mailLib.rebuild(ctx.store);
+      }
+      return { ...stats, recreated: !cur };
+    },
+  },
+
+  // ---------- File and Directory Restoration (hosting panel): the account's own files only ----------
+  'frestore.dates': {
+    role: 'account', feature: 'file_restoration', read: true,
+    schema: v.obj({}),
+    handler(_, ctx) { return datesOf(ctx.store, ctx.actor.name); },
+  },
+  'frestore.list': {
+    role: 'account', feature: 'file_restoration', read: true,
+    schema: v.obj({ date: dateS, path: v.optional(pathS, '/') }),
+    handler({ date, path: p }, ctx) { return restore.listDir(ownBackup(ctx, date), p); },
+  },
+  'frestore.restore': {
+    role: 'account', feature: 'file_restoration',
+    schema: v.obj({ date: dateS, paths: v.arr(pathS, { min: 1, max: 200 }) }),
+    target: (a) => `${a.paths.join(', ')} from ${a.date}`,
+    handler({ date, paths }, ctx) { require('./files').assertQuota(ctx); return restore.restorePaths(ctx.actor.name, ownBackup(ctx, date), paths); },
+  },
 };
+
+// An older backup may belong to an earlier customer with the same user name: an account only sees
+// backups made after it was created.
+function ownBackup(ctx, date) {
+  if (!datesOf(ctx.store, ctx.actor.name).some((d) => d.date === date)) throw ctx.httpError(404, 'No such backup');
+  return serverBackup(ctx, date, ctx.actor.name);
+}
+function datesOf(store, account) {
+  const { created } = store.get('SELECT created FROM accounts WHERE username = ?', account);
+  const dest = config(store).destination; if (!fs.existsSync(dest)) return [];
+  return fs.readdirSync(dest).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort().reverse().map((date) => {
+    try { const st = fs.statSync(path.join(dest, date, 'accounts', `${account}.tar.gz`)); return st.mtimeMs >= created ? { date, size: st.size, time: st.mtimeMs } : null; } catch { return null; }
+  }).filter(Boolean);
+}
+function lastBackups(store) {
+  const out = new Map(); const dest = config(store).destination; if (!fs.existsSync(dest)) return out;
+  for (const d of fs.readdirSync(dest).filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x)).sort()) {
+    let files = []; try { files = fs.readdirSync(path.join(dest, d, 'accounts')); } catch { /* none */ }
+    for (const f of files) if (f.endsWith('.tar.gz')) out.set(f.slice(0, -7), d);
+  }
+  return out;
+}
 
 function start({ store }) {
   setInterval(() => {
@@ -301,4 +416,4 @@ function start({ store }) {
   }, 60 * 1000).unref();
 }
 
-module.exports = { ops, start, runAll };
+module.exports = { ops, start, runAll, recreate, restoreConfig, streamBody };

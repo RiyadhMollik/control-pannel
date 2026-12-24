@@ -19,4 +19,4 @@ async function set(user, mb) {
   return { mode: r.ok ? 'hard' : 'soft' };
 }
 
-module.exports = { supported, set };
+module.exports = { supported, set, recheck: () => { cached = null; } };

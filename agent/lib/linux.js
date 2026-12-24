@@ -9,7 +9,8 @@ const paths = require('../paths');
 const RESERVED = new Set(['root', 'admin', 'administrator', 'cpanel', 'whm', 'cp', 'cppanel', 'cp-panel', 'www', 'www-data', 'nobody', 'mysql',
   'postfix', 'dovecot', 'dovenull', 'bind', 'named', 'ftp', 'pure-ftpd', 'apache', 'nginx', 'mail', 'news', 'daemon', 'bin', 'sys', 'sync',
   'games', 'man', 'lp', 'uucp', 'proxy', 'backup', 'list', 'irc', 'gnats', 'systemd', 'messagebus', 'sshd', 'test', 'all', 'virtfs',
-  'opendkim', 'debian', 'clamav', 'spamd', 'debian-spamd', 'syslog', 'ubuntu', 'lxd', 'snap', 'tcpdump', 'tss', 'uuidd', 'polkitd']);
+  'opendkim', 'debian', 'clamav', 'spamd', 'debian-spamd', 'syslog', 'ubuntu', 'lxd', 'snap', 'tcpdump', 'tss', 'uuidd', 'polkitd',
+  'pma', 'roundcube']); // the panel's own FPM pools are cp-pma and cp-roundcube
 
 function systemUserExists(name) {
   return fs.readFileSync('/etc/passwd', 'utf8').split('\n').some((l) => l.split(':')[0] === name);
@@ -40,11 +41,13 @@ async function createUser(user, { shell }) {
     fs.chownSync(p, id.uid, group ? groupGid(group) : id.gid);
     fs.chmodSync(p, mode);
   }
-  const index = path.join(home, 'public_html', 'index.html');
-  if (!fs.existsSync(index)) {
-    fs.writeFileSync(index, fs.readFileSync(path.join(paths.templates, 'default-index.html'), 'utf8'));
-    fs.chownSync(index, id.uid, groupGid('www-data'));
-    fs.chmodSync(index, 0o644);
+  // Starting files (Web Template Editor, admin panel). The home was just created, so nothing in it is the account's yet.
+  for (const f of require('./webtemplates').skeleton()) {
+    const file = path.join(home, 'public_html', f.name);
+    if (fs.existsSync(file)) continue;
+    fs.writeFileSync(file, f.content);
+    fs.chownSync(file, id.uid, groupGid('www-data'));
+    fs.chmodSync(file, 0o644);
   }
   return id;
 }
@@ -56,6 +59,33 @@ function groupGid(name) {
 async function setPassword(user, password) {
   if (/[\r\n:]/.test(password)) { const e = new Error('Password cannot contain line breaks or ":"'); e.status = 400; throw e; }
   await must('chpasswd', [], { input: `${user}:${password}\n` });
+}
+// The crypt hash of an account's system password (for backups), and setting one back. Only the usual
+// one-way formats are accepted, so a backup cannot carry an empty or plain-text password.
+const HASH = /^\$(5|6|y)\$[./A-Za-z0-9$=,]{20,200}$/;
+function passwordHash(user) {
+  const l = fs.readFileSync('/etc/shadow', 'utf8').split('\n').find((x) => x.startsWith(`${user}:`));
+  const h = l ? l.split(':')[1].replace(/^!+/, '') : '';
+  return HASH.test(h) ? h : null;
+}
+async function setPasswordHash(user, hash) {
+  if (!HASH.test(hash)) throw new Error('Unsupported password hash');
+  await must('chpasswd', ['-e'], { input: `${user}:${hash}\n` });
+}
+// Puts back the owner and mode of the folders the web server reads. Opened without following links,
+// because the account controls its own home directory.
+function fixLayout(user) {
+  const id = ids(user); const www = groupGid('www-data');
+  for (const d of ['public_html', '.htpasswds']) {
+    let fd;
+    try { fd = fs.openSync(path.join(homeOf(user), d), fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW); } catch { continue; }
+    try { if (fs.fstatSync(fd).uid === id.uid) { fs.fchownSync(fd, id.uid, www); fs.fchmodSync(fd, 0o2750); } } finally { fs.closeSync(fd); }
+  }
+}
+// Expired logins cannot use SSH, FTP or cron; the website keeps running (used by Demo Mode).
+async function setLoginAllowed(user, allowed) {
+  await must('usermod', ['--expiredate', allowed ? '' : '1', user]);
+  if (!allowed) await run('pkill', ['-KILL', '-u', user, '-x', 'sshd|bash|sh|pure-ftpd']);
 }
 async function setShell(user, enabled) { await must('usermod', ['--shell', enabled ? '/bin/bash' : '/usr/sbin/nologin', user]); }
 async function lock(user) { await must('usermod', ['--lock', '--expiredate', '1', user]); await run('pkill', ['-KILL', '-u', user]); }
@@ -74,4 +104,4 @@ async function diskUsage(user) {
   return r.ok ? Number(r.stdout.split(/\s/)[0]) || 0 : 0;
 }
 
-module.exports = { RESERVED, systemUserExists, groupExists, ids, homeOf, createUser, setPassword, setShell, lock, unlock, removeUser, diskUsage };
+module.exports = { RESERVED, systemUserExists, groupExists, ids, homeOf, createUser, setPassword, passwordHash, setPasswordHash, HASH, fixLayout, setLoginAllowed, setShell, lock, unlock, removeUser, diskUsage };

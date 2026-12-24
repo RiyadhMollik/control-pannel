@@ -29,9 +29,11 @@ function sample() {
   if (history.length > 120) history.shift();
 }
 
+// Containers mount single files such as /etc/hosts; those are not disks.
+const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
 async function disks() {
   const r = await run('df', ['-P', '-B1', '-x', 'tmpfs', '-x', 'devtmpfs', '-x', 'squashfs', '-x', 'overlay', '-x', 'efivarfs']);
-  const out = r.stdout.trim().split('\n').slice(1).map((l) => { const p = l.split(/\s+/); return { fs: p[0], size: +p[1], used: +p[2], avail: +p[3], mount: p.slice(5).join(' ') }; }).filter((d) => d.size > 0);
+  const out = r.stdout.trim().split('\n').slice(1).map((l) => { const p = l.split(/\s+/); return { fs: p[0], size: +p[1], used: +p[2], avail: +p[3], mount: p.slice(5).join(' ') }; }).filter((d) => d.size > 0 && isDir(d.mount));
   if (out.length) return out;
   // Containers: df may only show overlay; fall back to /.
   const s = fs.statfsSync('/');
@@ -84,18 +86,20 @@ const ops = {
   'system.overview': {
     role: 'admin', read: true,
     schema: v.obj({}),
-    async handler(_, { store }) {
+    async handler(_, { store, actor }) {
       const m = memInfo();
+      const all = actor.role === 'root'; const mine = all ? [] : [actor.name]; // a reseller sees the totals of their own accounts
+      const count = (sql, own) => store.get(`${sql}${all ? '' : ` ${own}`}`, ...mine).n;
       return {
         hostname: os.hostname(), distro: distro(), kernel: `${os.type()} ${os.release()}`, arch: os.arch(),
         uptime: os.uptime(), loadavg: os.loadavg(), cpus: os.cpus().length, cpuModel: (os.cpus()[0] || {}).model,
         cpuPercent: +cpuPercent.toFixed(1), memory: m, disks: await disks(), ip: store.setting('shared_ip', primaryIp()),
         history,
         counts: {
-          accounts: store.get('SELECT COUNT(*) n FROM accounts').n,
-          suspended: store.get('SELECT COUNT(*) n FROM accounts WHERE suspended = 1').n,
-          domains: store.get('SELECT COUNT(*) n FROM domains').n,
-          packages: store.get('SELECT COUNT(*) n FROM packages').n,
+          accounts: count('SELECT COUNT(*) n FROM accounts', 'WHERE owner = ?'),
+          suspended: count('SELECT COUNT(*) n FROM accounts WHERE suspended = 1', 'AND owner = ?'),
+          domains: count('SELECT COUNT(*) n FROM domains', 'WHERE account IN (SELECT username FROM accounts WHERE owner = ?)'),
+          packages: count('SELECT COUNT(*) n FROM packages', 'WHERE owner = ?'),
         },
       };
     },
@@ -148,4 +152,4 @@ const ops = {
 
 function start() { sample(); setInterval(sample, 3000).unref(); }
 
-module.exports = { ops, start, primaryIp, memInfo, disks };
+module.exports = { ops, start, primaryIp, memInfo, disks, listServices, unitState };

@@ -54,6 +54,41 @@ function recordFailure(store, ip) {
 }
 function clearFailures(store, ip) { if (ip) store.run('DELETE FROM login_failures WHERE ip = ?', ip); }
 
+// ---------- two-factor codes ----------
+// A code works once, and ten wrong codes for one login lock codes for that login for 15 minutes, so spreading
+// guesses over many addresses does not help. Kept in memory: a restart only forgets very recent codes.
+const usedCodes = new Map(); const codeFails = new Map();
+function checkCode(who, secret, code, ctx) {
+  const now = Date.now();
+  const f = codeFails.get(who);
+  if (f && now - f.first > WINDOW) codeFails.delete(who);
+  else if (f && f.count >= 10) throw ctx.httpError(429, 'Too many wrong security codes for this login. Try again in 15 minutes.');
+  for (const [k, t] of usedCodes) if (now - t > 120000) usedCodes.delete(k);
+  if (usedCodes.has(`${who}:${code}`)) return false;
+  if (totp.verify(secret, code)) { usedCodes.set(`${who}:${code}`, now); codeFails.delete(who); return true; }
+  const c = codeFails.get(who) || { count: 0, first: now }; c.count++; codeFails.set(who, c);
+  return false;
+}
+
+// ---------- security policies (Configure Security Policies) ----------
+// What this login must do before it may use the panel: 'password' (too old) or 'two_factor' (required, not set up).
+// The age is counted from when this password hash was first seen, so every way of changing a password resets it.
+const DEFAULT_POLICY = { passwordDays: 0, passwordAdmins: true, passwordAccounts: true, twoFactorAdmins: false, twoFactorAccounts: false };
+function mustDo(store, kind, row) {
+  const p = { ...DEFAULT_POLICY, ...store.setting('security_policy', {}) };
+  const must = [];
+  if (p.passwordDays && (kind === 'admin' ? p.passwordAdmins : p.passwordAccounts)) {
+    const mark = crypto.createHash('sha256').update(row.password_hash).digest('hex');
+    const seen = store.get('SELECT mark, since FROM password_seen WHERE kind = ? AND name = ?', kind, row.username);
+    if (!seen || seen.mark !== mark) {
+      store.run('INSERT INTO password_seen (kind, name, mark, since) VALUES (?,?,?,?) ON CONFLICT(kind, name) DO UPDATE SET mark = excluded.mark, since = excluded.since', kind, row.username, mark, Date.now());
+    } else if (Date.now() - seen.since > p.passwordDays * 86400000) must.push('password');
+  }
+  if (kind === 'account' && !must.includes('password') && require('./accountsplus').mustChange(store, row)) must.push('password'); // Force Password Change
+  if ((kind === 'admin' ? p.twoFactorAdmins : p.twoFactorAccounts) && !row.totp_secret) must.push('two_factor');
+  return must.length ? must : undefined;
+}
+
 function adminActor(a) { return { kind: 'admin', name: a.username, role: a.role }; }
 function accountActor(a) { return { kind: 'account', name: a.username, role: 'account', domain: a.domain }; }
 
@@ -98,7 +133,7 @@ const ops = {
       }
       if (row.totp_secret) {
         if (!otp) return { needOtp: true };
-        if (!totp.verify(row.totp_secret, otp)) { recordFailure(store, ip); throw httpError(401, 'The security code is invalid.'); }
+        if (!checkCode(`${panel}:${username}`, row.totp_secret, otp, { httpError })) { recordFailure(store, ip); throw httpError(401, 'The security code is invalid.'); }
       }
       if (panel === 'cpanel' && row.suspended) throw httpError(403, `This account is suspended${row.suspend_reason ? `: ${row.suspend_reason}` : ''}.`);
       clearFailures(store, ip);
@@ -107,7 +142,8 @@ const ops = {
       store.run(`UPDATE ${table} SET last_login = ?, last_ip = ? WHERE username = ?`, Date.now(), ip || null, username);
       void audit;
       store.run('INSERT INTO audit (time, actor, panel, ip, op, target, ok) VALUES (?,?,?,?,?,?,1)', Date.now(), `${actor.kind}:${username}`, panel, ip || null, 'auth.login', username);
-      return { actor, ...prev };
+      const must = mustDo(store, actor.kind, row);
+      return { actor: must ? { ...actor, must } : actor, ...prev };
     },
   },
 
@@ -147,14 +183,14 @@ const ops = {
     schema: v.obj({}),
     handler(_, { store, actor, httpError }) {
       if (actor.kind === 'admin') {
-        const a = store.get('SELECT username, role FROM admins WHERE username = ?', actor.name);
+        const a = store.get('SELECT username, role, password_hash, totp_secret FROM admins WHERE username = ?', actor.name);
         if (!a) throw httpError(401, 'Account removed');
-        return adminActor(a);
+        return { ...adminActor(a), must: mustDo(store, 'admin', a) || null };
       }
-      const a = store.get('SELECT username, domain, suspended FROM accounts WHERE username = ?', actor.name);
+      const a = store.get('SELECT username, domain, suspended, password_hash, totp_secret FROM accounts WHERE username = ?', actor.name);
       if (!a) throw httpError(401, 'Account removed');
       if (a.suspended && !actor.via) throw httpError(403, 'Account suspended');
-      return { ...accountActor(a), via: actor.via };
+      return { ...accountActor(a), via: actor.via, must: (!actor.via && mustDo(store, 'account', a)) || null };
     },
   },
 
@@ -165,7 +201,10 @@ const ops = {
       const { store, actor, httpError } = ctx;
       const table = actor.kind === 'admin' ? 'admins' : 'accounts';
       const row = store.get(`SELECT password_hash FROM ${table} WHERE username = ?`, actor.name);
-      if (!row || !verifyPassword(current, row.password_hash)) throw httpError(400, 'The current password is wrong.');
+      // Wrong guesses count as failed logins: a stolen session must not allow guessing the password.
+      if (blockedUntil(store, actor.ip)) throw httpError(429, 'Too many failed attempts from your IP. Try again later.');
+      if (!row || !verifyPassword(current, row.password_hash)) { recordFailure(store, actor.ip); throw httpError(400, 'The current password is wrong.'); }
+      if (verifyPassword(password, row.password_hash)) throw httpError(400, 'Choose a password different from the current one.');
       checkStrength(store, password);
       store.run(`UPDATE ${table} SET password_hash = ? WHERE username = ?`, hashPassword(password), actor.name);
       if (actor.kind === 'account') await require('./accounts').setSystemPassword(actor.name, password, ctx);
@@ -187,4 +226,13 @@ const ops = {
   },
 };
 
-module.exports = { ops, hashPassword, verifyPassword, checkStrength };
+const schema = `CREATE TABLE IF NOT EXISTS password_seen (kind TEXT NOT NULL, name TEXT NOT NULL, mark TEXT NOT NULL, since INTEGER NOT NULL, PRIMARY KEY (kind, name));`;
+
+// Earlier versions wrote the old password of auth.changePassword ("current") into the audit log: remove it.
+function start({ store }) {
+  // Older versions logged the start of saved private keys.
+  store.run("UPDATE audit SET detail = NULL WHERE detail LIKE '%PRIVATE KEY%'");
+  store.run("UPDATE audit SET detail = NULL WHERE op = 'auth.changePassword' AND detail LIKE '%\"current\"%' AND detail NOT LIKE '%\"current\":\"…\"%'");
+}
+
+module.exports = { ops, schema, start, hashPassword, verifyPassword, checkStrength, checkCode, blockedUntil, recordFailure, DEFAULT_POLICY };

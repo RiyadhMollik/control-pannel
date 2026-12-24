@@ -9,10 +9,12 @@ const v = require('../../shared/validate');
 const { run } = require('../../shared/exec');
 const certs = require('../lib/certs');
 const paths = require('../paths');
+const jobs = require('../lib/jobs');
+const { notify } = require('../lib/notify');
 
 const ACME_WEBROOT = '/var/www/cp-acme';
 const LE_DIR = path.join(paths.data, 'letsencrypt');
-const RENEW_DAYS = 30;
+const renewDays = (store) => store.setting('autossl_renew_days', 30); // set in Tweak Settings
 const DAY = 86400000;
 const PROVIDERS = {
   letsencrypt: 'https://acme-v02.api.letsencrypt.org/directory',
@@ -107,7 +109,7 @@ function needsCert(store, d, names) {
   const inst = store.get('SELECT * FROM ssl_installed WHERE domain = ?', d.domain);
   if (!inst) return 'no certificate';
   if (inst.source === 'self-signed') return 'self-signed certificate';
-  if (daysLeft(inst.not_after) < RENEW_DAYS) return `expires in ${daysLeft(inst.not_after)} days`;
+  if (daysLeft(inst.not_after) < renewDays(store)) return `expires in ${daysLeft(inst.not_after)} days`;
   if (inst.source === 'autossl') { const have = JSON.parse(inst.names); const missing = names.filter((n) => !have.includes(n)); if (missing.length) return `does not cover ${missing.join(', ')}`; }
   return null;
 }
@@ -140,10 +142,12 @@ async function autosslAccount(store, account, log) {
 }
 async function autosslRun(store, accountsList, label) {
   const id = store.run('INSERT INTO autossl_runs (started, account, log) VALUES (?,?,?)', Date.now(), label, '').lastInsertRowid;
-  const log = (l) => store.run('UPDATE autossl_runs SET log = log || ? WHERE id = ?', `${new Date().toISOString().slice(11, 19)} ${l}\n`, id);
+  const failed = [];
+  const log = (l) => { if (/: (FAILED|cannot issue) /.test(l)) failed.push(l); store.run('UPDATE autossl_runs SET log = log || ? WHERE id = ?', `${new Date().toISOString().slice(11, 19)} ${l}\n`, id); };
   (async () => {
     for (const acc of accountsList) await autosslAccount(store, acc, log).catch((e) => log(`${acc}: FAILED ${e.message}`));
     store.run('UPDATE autossl_runs SET finished = ? WHERE id = ?', Date.now(), id);
+    if (failed.length) await notify(store, 'autossl_failed', { subject: `AutoSSL could not issue ${failed.length} certificate(s)`, body: failed.join('\n'), repeatAfter: 3 * DAY });
   })();
   return Number(id);
 }
@@ -273,7 +277,7 @@ const ops = {
         const have = inst ? JSON.parse(inst.names) : [];
         for (const n of vhostNames(ctx.store, d)) {
           const covered = inst && (have.includes(n) || have.some((h) => h.startsWith('*.') && n.endsWith(h.slice(1)) && n.split('.').length === h.split('.').length));
-          rows.push({ name: n, vhost: d.domain, status: !inst || !covered ? 'none' : inst.source === 'self-signed' ? 'self-signed' : daysLeft(inst.not_after) < 0 ? 'expired' : daysLeft(inst.not_after) < RENEW_DAYS ? 'expiring' : 'valid',
+          rows.push({ name: n, vhost: d.domain, status: !inst || !covered ? 'none' : inst.source === 'self-signed' ? 'self-signed' : daysLeft(inst.not_after) < 0 ? 'expired' : daysLeft(inst.not_after) < renewDays(ctx.store) ? 'expiring' : 'valid',
             issuer: covered ? inst.issuer : null, notAfter: covered ? inst.not_after : null, source: covered ? inst.source : null });
         }
       }
@@ -346,16 +350,27 @@ const ops = {
   },
 };
 
+// Warns about installed certificates (sites and the server's own services) that are about to expire.
+async function checkExpiry(store) {
+  const limit = store.setting('cert_warn_days', 14);
+  const list = [...store.all('SELECT domain AS name, not_after FROM ssl_installed'), ...Object.keys(require('./service_ssl').SERVICES).map((id) => { const i = require('./service_ssl').info(id); return { name: i.label, not_after: i.notAfter }; })]
+    .filter((c) => c.not_after && daysLeft(c.not_after) < limit);
+  if (list.length) await notify(store, 'cert_expiring', { subject: `${list.length} certificate(s) expire soon`, body: list.map((c) => `${c.name}: ${daysLeft(c.not_after) < 0 ? 'expired' : `${daysLeft(c.not_after)} days left`}`).join('\n'), repeatAfter: 3 * DAY });
+  return list.length ? `${list.length} below ${limit} days` : `All certificates have ${limit} days or more left`;
+}
+
 function start({ store }) {
   fs.mkdirSync(path.join(ACME_WEBROOT, '.well-known', 'acme-challenge'), { recursive: true, mode: 0o755 });
-  // Daily AutoSSL check, a few minutes after start and then every 24 hours.
-  const tick = () => {
-    if (!config(store).enabled || !fs.existsSync('/usr/bin/certbot')) return;
+  // Every server gets its own minute, so they do not all reach the certificate authority at once.
+  const h = crypto.createHash('sha256').update(require('os').hostname()).digest();
+  jobs.register({ id: 'autossl', title: 'AutoSSL: issue and renew certificates', schedule: `${h[0] % 60} ${1 + h[1] % 5} * * *`, fn: async () => {
+    if (!config(store).enabled) return 'AutoSSL is switched off';
+    if (!fs.existsSync('/usr/bin/certbot')) return 'certbot is not installed';
     const list = store.all('SELECT username FROM accounts WHERE suspended = 0').map((r) => r.username);
-    if (list.length) autosslRun(store, list, null).catch(() => {});
-  };
-  setTimeout(tick, 5 * 60 * 1000).unref();
-  setInterval(tick, DAY).unref();
+    if (!list.length) return 'No accounts';
+    return `Started run #${await autosslRun(store, list, null)} (see Manage AutoSSL)`;
+  } });
+  jobs.register({ id: 'cert_expiry', title: 'Check for expiring certificates', schedule: '40 6 * * *', fn: checkExpiry });
 }
 
 module.exports = { ops, start, install, uninstall, removeFiles: async (d) => certs.removeFiles(d), autosslRun };
