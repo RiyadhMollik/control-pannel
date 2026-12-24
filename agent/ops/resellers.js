@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS reseller_acl (username TEXT PRIMARY KEY REFERENCES ad
 const PRIVILEGES = [
   ['list', 'List and view accounts', 'Accounts', ['accounts.list', 'accounts.get', 'acct.domains', 'acct.overQuota', 'resellers.usage', 'metrics.logDownload']],
   ['create', 'Create accounts', 'Accounts', ['accounts.create']],
-  ['modify', 'Modify accounts and change packages', 'Accounts', ['accounts.modify']],
+  ['modify', 'Modify accounts and change packages', 'Accounts', ['accounts.modify', 'ip.changeSite']],
   ['password', 'Change account passwords', 'Accounts', ['accounts.setPassword', 'acct.forcePassword', 'acct.passwordFlags', 'twofactor.reset']],
   ['quota', 'Change disk quotas', 'Accounts', ['accounts.setLimits']],
   ['bandwidth', 'Change bandwidth limits', 'Accounts', ['acct.setBandwidth', 'accounts.setLimits', 'metrics.bwUnsuspend']],
@@ -150,6 +150,14 @@ const ops = {
       let zones = 0;
       if (a.updateZones && a.nameservers.length) for (const z of ctx.store.all('SELECT z.zone FROM dns_zones z JOIN accounts x ON x.username = z.account WHERE x.owner = ?', a.username)) if (await applyNameservers(ctx.store, z.zone, a.username)) zones++;
       return { zones };
+    },
+  },
+  // Back to the state of a new reseller: every privilege, no totals, the server's nameservers and address.
+  'resellers.reset': {
+    role: 'root', schema: v.obj({ username: nameS }), target: (a) => a.username,
+    handler({ username }, ctx) {
+      reseller(ctx, username);
+      ctx.store.tx(() => { ctx.store.run('DELETE FROM reseller_acl WHERE username = ?', username); ctx.store.run('DELETE FROM reseller_ips WHERE username = ?', username); ctx.store.run("UPDATE admins SET limits = '{}' WHERE username = ?", username); });
     },
   },
   'resellers.email': {

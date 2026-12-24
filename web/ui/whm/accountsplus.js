@@ -124,7 +124,18 @@
   };
   CP.views.demo_mode = flagView({ key: 'demo', label: 'Demo Mode', op: 'acct.setDemo', on: { label: 'Turn On', ask: 'Turn on demo mode for' }, off: { label: 'Turn Off', ask: 'Turn off demo mode for' },
     lead: 'A demo account can look at everything in its hosting panel but cannot change anything. FTP, SSH and cron jobs are off while demo mode is on.' });
-  CP.views.shell_access = flagView({ key: 'shell', label: 'Shell Access', op: 'acct.setShell', on: { label: 'Allow Shell', ask: 'Allow SSH and Terminal access for' }, off: { label: 'Disable Shell', ask: 'Remove SSH and Terminal access from' },
-    note: (a) => (a.shell !== a.packageShell ? ' <span class="small muted">differs from the package</span>' : ''),
-    lead: 'Accounts with shell access can log in over SSH and use the Terminal with a normal shell. The shell is not confined to the home folder, so give it only to people you trust.' });
+  CP.views.shell_access = async (root) => {
+    const rows = await rpc('acct.flags'); const box = panel('', { flush: true }); const NAME = ['off', 'normal', 'jailed'];
+    const set = (label, ask, args, danger) => async () => {
+      const usernames = t.need(); const who = usernames.length === 1 ? `<b>${esc(usernames[0])}</b>` : `<b>${usernames.length} accounts</b>`;
+      if (!(await CP.confirm(label, `${ask} ${who}? Open shells of these accounts may be closed.`, { label, danger }))) return;
+      await rpc('acct.setShell', { usernames, ...args }); CP.toast('Saved'); reload();
+    };
+    const button = (cls, label, ...rest) => onClick(html(`<button type="button" class="btn sm ${cls}">${label}</button>`), set(label, ...rest));
+    const t = selectTable({ rows, empty: 'No accounts yet.', searchKeys: ['domain', 'username', 'owner', 'package'],
+      tools: [button('primary', 'Jailed Shell', 'Allow SSH and Terminal access inside a jail for', { enabled: true, jail: true }), button('', 'Normal Shell', 'Allow SSH and Terminal access without a jail for', { enabled: true, jail: false }, true), button('', 'Disable Shell', 'Remove SSH and Terminal access from', { enabled: false })],
+      columns: [...accountCols, { key: 'package', label: 'Package' }, { key: 'shell', label: 'Shell Access', render: (a) => `<span class="badge ${['', 'warn', 'ok'][a.shell]}">${NAME[a.shell]}</span>${a.shell !== a.packageShell ? ' <span class="small muted">differs from the package</span>' : ''}` }] });
+    box.body.append(t);
+    root.append(html(`<p class="lead">A jailed shell shows an account only its own files and processes, and the programs of the server. A normal shell can also look around the server, so give it only to people you trust.</p>${rows.length && !rows[0].jailReady ? '<div class="alert warn">The jailed shell is not installed yet. Run the installer again.</div>' : ''}<p class="small muted">The jail covers SSH, SFTP, the Terminal and cron jobs. PHP code of a website runs outside it, as the same account.</p>`), box);
+  };
 }());

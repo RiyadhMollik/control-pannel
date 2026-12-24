@@ -149,23 +149,62 @@ function locations(acct, d, x, { https = false } = {}) {
   }
   return out.join('');
 }
+// Names in the certificate a domain uses, read from the file nginx will load.
+function certNames(d) {
+  if (!d.ssl) return [];
+  try { return (new crypto.X509Certificate(fs.readFileSync(`${paths.etc}/ssl/domains/${d.domain}/cert.pem`)).subjectAltName || '').split(', ').filter((n) => n.startsWith('DNS:')).map((n) => n.slice(4).toLowerCase()); } catch { return []; }
+}
+// autoconfig.<domain> and autodiscover.<domain>: only mail program settings live there, not the website.
+function mailSetupNames(d) {
+  if (d.type === 'sub') return [];
+  return [d.domain, ...(d.aliases || [])].flatMap((n) => [`autoconfig.${n}`, `autodiscover.${n}`]).filter((n) => !query('SELECT 1 FROM domains WHERE domain = ?', n).length);
+}
+function mailSetupBlock(d) {
+  const names = mailSetupNames(d); if (!names.length) return '';
+  assertSafe(...names);
+  const body = `    include /etc/cp/nginx/automail.con[f];
+    location = /mail/config-v1.1.xml { proxy_pass http://127.0.0.1:2094; proxy_set_header Host $host; }
+    location / { return 404; }
+    access_log off;\n`;
+  const have = certNames(d); const tls = names.filter((n) => have.includes(n) || have.includes(`*.${n.split('.').slice(1).join('.')}`)); const dir = `${paths.etc}/ssl/domains/${d.domain}`;
+  return `server {\n    listen 80;\n    listen [::]:80;\n    server_name ${names.join(' ')};
+    location ^~ /.well-known/acme-challenge/ { root /var/www/cp-acme; default_type text/plain; }\n${body}}\n${tls.length ? `server {\n    listen 443 ssl http2;\n    listen [::]:443 ssl http2;\n    server_name ${tls.join(' ')};
+    ssl_certificate ${dir}/cert.pem;\n    ssl_certificate_key ${dir}/key.pem;\n${body}}\n` : ''}`;
+}
+
+// ---------- wildcard subdomains: *.example.com ----------
+// One site for every name under a domain that has no site of its own. HTTPS works when the certificate of the
+// domain also covers the wildcard. Its files sort after all others: Apache uses the first match, not the best one.
+const wildNginx = (domain) => path.join(NGINX_DIR, `zz-cp-wildcard-${domain}.conf`);
+const wildApache = (domain) => path.join(APACHE_DIR, `zz-cp-wildcard-${domain}.conf`);
+function wildcardFiles(acct, d, w, x, ver) {
+  const names = `*.${d.domain}`; const ssl = d.ssl && certNames(d).includes(names); const site = { ...d, docroot: w.docroot, ssl, aliases: [] };
+  assertSafe(d.domain, w.docroot, acct.username); if (!SAFE_PATH.test(w.docroot)) throw new Error('unsafe docroot');
+  if (acct.suspended) return { nginx: tpl('nginx-suspended.conf', { user: acct.username, domain: d.domain, names }), apache: apacheVhost(acct, site, x, ver, names) };
+  const plain = { ...x, apps: [] }; // applications belong to the domain itself
+  const loc = (https) => locations(acct, ssl ? site : { ...site, domain: '_none' }, plain, { https }); // "Force HTTPS" only counts when HTTPS works here
+  const dir = `${paths.etc}/ssl/domains/${d.domain}`;
+  return { nginx: tpl('nginx-vhost.conf', { user: acct.username, domain: d.domain, names, locations: loc(false), extraBlocks: '',
+    sslBlock: ssl ? tpl('nginx-ssl.conf', { user: acct.username, domain: d.domain, names, crt: `${dir}/cert.pem`, key: `${dir}/key.pem`, locations: loc(true) }) : '' }),
+  apache: apacheVhost(acct, site, x, ver, names) };
+}
 function nginxVhost(acct, d, x) {
   assertSafe(d.domain, d.docroot, acct.username);
   if (!SAFE_PATH.test(d.docroot)) throw new Error('unsafe docroot');
   const names = serverNames(d).join(' ');
   if (acct.suspended) return tpl('nginx-suspended.conf', { user: acct.username, domain: d.domain, names });
-  return tpl('nginx-vhost.conf', { user: acct.username, domain: d.domain, names, locations: locations(acct, d, x), sslBlock: sslBlock(acct, d, names, x) });
+  return tpl('nginx-vhost.conf', { user: acct.username, domain: d.domain, names, locations: locations(acct, d, x), sslBlock: sslBlock(acct, d, names, x), extraBlocks: mailSetupBlock(d) });
 }
 function sslBlock(acct, d, names, x) {
   if (!d.ssl) return '';
   const dir = `${paths.etc}/ssl/domains/${d.domain}`;
   return tpl('nginx-ssl.conf', { user: acct.username, domain: d.domain, names, crt: `${dir}/cert.pem`, key: `${dir}/key.pem`, locations: locations(acct, d, x, { https: true }) });
 }
-function apacheVhost(acct, d, x, ver) {
+function apacheVhost(acct, d, x, ver, wildcard = null) {
   assertSafe(d.domain, d.docroot, acct.username);
   if (!SAFE_PATH.test(d.docroot)) throw new Error('unsafe docroot');
-  const aliases = serverNames(d).slice(1).join(' ') || d.domain;
-  return tpl('apache-vhost.conf', { user: acct.username, domain: d.domain, aliases, docroot: d.docroot,
+  const aliases = wildcard || serverNames(d).slice(1).join(' ') || d.domain;
+  return tpl('apache-vhost.conf', { user: acct.username, domain: d.domain, serverName: wildcard ? `wildcard.invalid` : d.domain, aliases, docroot: d.docroot,
     socket: poolSocket(acct.username, ver), phpExts: ['php', 'phtml', ...x.phpExts].join('|'),
     handlers: x.staticExts.length ? `    <FilesMatch "\\.(${x.staticExts.join('|')})$">\n        SetHandler default-handler\n    </FilesMatch>\n` : '' });
 }
@@ -241,6 +280,11 @@ function accountChanges(acct, domains, phpVer, { remove = false, gone = [] } = {
     changes.push({ file: nginxFile(d.domain), content: remove ? null : nginxVhost(acct, withAliases, x) });
     changes.push({ file: apacheFile(d.domain), content: remove ? null : apacheVhost(acct, withAliases, x, verOf(d)) });
   }
+  const wild = new Map(remove ? [] : query('SELECT parent, docroot FROM wildcards WHERE account = ?', acct.username).map((w) => [w.parent, w]));
+  for (const name of [...domains.map((d) => d.domain), ...gone]) {
+    const d = web.find((k) => k.domain === name); const f = d && wild.has(name) ? wildcardFiles(acct, d, wild.get(name), x, verOf(d)) : null;
+    for (const [file, content] of [[wildNginx(name), f && f.nginx], [wildApache(name), f && f.apache]]) if (content || fs.existsSync(file)) changes.push({ file, content: content || null });
+  }
   for (const d of web) {
     const on = !remove && !acct.suspended && d.ssl && d.force_https;
     changes.push({ file: redirectFile(d.domain), content: on ? 'return 301 https://$host$request_uri;\n' : null });
@@ -291,4 +335,4 @@ async function secureSharedPools() {
 }
 const usesOldSocket = (domain) => { try { return fs.readFileSync(apacheFile(domain), 'utf8').includes('/run/php/cp-'); } catch { return false; } };
 
-module.exports = { templatePrint, secureSharedPools, usesOldSocket, apply, accountChanges, phpVersions, poolSocket, cacheDir, appSocket, extrasOf, nginxFile, apacheFile, DOMLOGS, serverNames };
+module.exports = { templatePrint, secureSharedPools, usesOldSocket, apply, accountChanges, phpVersions, poolSocket, cacheDir, appSocket, extrasOf, nginxFile, apacheFile, DOMLOGS, serverNames, mailSetupNames, certNames };

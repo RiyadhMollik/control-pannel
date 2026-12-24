@@ -204,7 +204,7 @@
   // Admin panel tools have no icon of their own in shared/features.js; a tool without one here uses its category's.
   const WHM_TOOL_ICON = {
     basic_setup: 'settings', tweak_settings: 'sliders', terminal: 'terminal', branding: 'brush', server_time: 'clock', root_password: 'user-key',
-    server_cron: 'calendar', quota_setup: 'disk-check', update_preferences: 'update', change_hostname: 'hostname', resolver_config: 'dns-track',
+    server_cron: 'calendar', quota_setup: 'disk-check', update_preferences: 'update', panel_upgrade: 'update', change_hostname: 'hostname', resolver_config: 'dns-track',
     service_manager: 'switches', apache_config: 'feather', ftp_config: 'ftp', mailserver_config: 'mail-gear', service_ssl: 'certificate', log_rotation: 'rotate',
     system_reboot: 'power', server_status: 'pulse', server_info: 'server', process_manager: 'cpu', apache_status: 'feather', daily_process_log: 'day-log', task_queue: 'queue',
     process_killer: 'process-kill', disk_health: 'disk', list_accounts: 'users', list_suspended: 'user-off', bandwidth_usage: 'bandwidth', quota_usage: 'pie',
@@ -213,13 +213,13 @@
     email_all_users: 'megaphone', force_password_change: 'password', limit_bandwidth: 'bandwidth-limit', demo_mode: 'demo', shell_access: 'shell-user',
     log_download: 'raw', unsuspend_bandwidth: 'bandwidth-on', web_templates: 'template', restore_account: 'box-down', transfer_tool: 'transfer', transfer_review: 'history',
     convert_addon: 'split', add_package: 'package-plus', edit_package: 'package-edit', delete_package: 'package-x', feature_manager: 'checklist',
-    reseller_center: 'reseller', add_reseller: 'user-plus', change_owner: 'user-swap', reseller_privileges: 'users-cog', email_resellers: 'megaphone-users',
+    reseller_center: 'reseller', add_reseller: 'user-plus', change_owner: 'user-swap', reseller_privileges: 'users-cog', email_resellers: 'megaphone-users', reseller_ips: 'ip-tag', reseller_reset: 'reseller',
     reseller_accounts: 'users', reseller_usage: 'bars', dns_zone_manager: 'dns', add_dns_zone: 'dns-plus', delete_dns_zone: 'dns-x', dns_templates: 'template',
     nameserver_setup: 'server', hostname_a_entry: 'hostname', email_dns_manager: 'mail-gear', email_routing_whm: 'route', enable_dkim_spf: 'shield-mail',
     nameserver_report: 'report', park_domain: 'parking', dns_cleanup: 'dns-broom', zone_ttl: 'timer', domain_forwarding: 'redirect', dns_sync: 'dns-sync',
     mysql_overview: 'database', phpmyadmin_root: 'db-admin', mysql_processes: 'db-pulse', mysql_root_password: 'db-key', mysql_user_password: 'password',
     mysql_map: 'db-map', mysql_config: 'db-gear', mysql_hosts: 'db-remote', mysql_manage: 'db-list', mysql_users: 'db-user', mysql_repair: 'db-wrench',
-    ip_list: 'ip-tag', ip_add: 'ip-plus', ip_usage: 'ip-chart', ip_reserved: 'ip-lock', mail_queue: 'mail-stack', mail_delivery: 'track', mail_config: 'mail-gear',
+    languages: 'globe', ip_list: 'ip-tag', ip_add: 'ip-plus', ip_usage: 'ip-chart', ip_reserved: 'ip-lock', ipv6_sites: 'ip-tag', mail_queue: 'mail-stack', mail_delivery: 'track', mail_config: 'mail-gear',
     mail_troubleshooter: 'mail-search', mail_deliverability_whm: 'shield-mail', mail_country_filter: 'mail-globe', mail_domain_filter: 'filter', greylisting: 'mail-clock',
     mail_permissions: 'mail-wrench', spamd_config: 'spam', mail_statistics: 'mail-chart', mail_sent: 'mail-up', autossl: 'lock-check', ssl_hosts: 'lock',
     ssl_generate: 'certificate-plus', ssl_install_whm: 'certificate-down', ssl_storage: 'keys', ssl_config: 'sliders', multiphp_manager: 'php', multiphp_ini: 'php-ini',
@@ -232,7 +232,7 @@
   };
   // Hosting panel tools whose icon in shared/features.js repeats a neighbour's.
   const TOOL_ICON = {
-    web_disk: 'drive', file_restoration: 'folder-back', dynamic_dns: 'dns-home', mailing_lists: 'mail-group', email_encryption: 'mail-lock',
+    web_disk: 'drive', calendars_contacts: 'calendar', file_restoration: 'folder-back', dynamic_dns: 'dns-home', mailing_lists: 'mail-group', email_encryption: 'mail-lock',
     boxtrapper: 'mail-shield', metrics_editor: 'sliders', apache_handlers: 'handler', user_manager: 'users-cog',
   };
   // Two-tone drawing: how many of a glyph's trailing strokes take the accent colour (default 1), or an extra accent stroke.

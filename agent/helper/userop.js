@@ -138,7 +138,50 @@ async function gitInfo(full) {
     remote: remote.ok ? remote.stdout.trim() : null, dirty: status.ok && status.stdout.trim() !== '', deployable: fs.existsSync(path.join(full, '.cpanel.yml')) };
 }
 
+// ---------- Web Disk: like resolve(), but inside the login's own folder ----------
+// `item` is the thing itself (a link is not followed): for removing, moving and writing.
+function dav(base, p, { item = false } = {}) {
+  const b = resolve(base); const inside = (real) => real === b.real || real.startsWith(`${b.real === '/' ? '' : b.real}/`);
+  if (typeof p !== 'string' || p.includes('\0')) fail(400, 'Invalid path');
+  const rel = path.posix.normalize(`/${p}`).replace(/(.)\/$/, '$1');
+  if (!item) { const r = resolve(path.posix.join(b.rel, rel)); if (!inside(r.real)) fail(403, 'Outside this Web Disk'); return { full: r.real, rel }; }
+  if (rel === '/') fail(403, 'The Web Disk itself cannot be changed');
+  let parent; try { parent = resolve(path.posix.join(b.rel, path.posix.dirname(rel))); } catch (e) { fail(e.status === 404 ? 409 : e.status || 500, 'The folder does not exist'); }
+  if (!inside(parent.real)) fail(403, 'Outside this Web Disk');
+  if (!fs.statSync(parent.real).isDirectory()) fail(409, 'The folder does not exist');
+  const full = path.join(parent.real, checkName(path.posix.basename(rel))); let st = null; try { st = fs.lstatSync(full); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  return { full, rel, st };
+}
+const davEntry = (full, rel) => ({ ...entry(path.dirname(full), path.basename(full)), path: rel, name: path.posix.basename(rel) || '/', mime: mime(path.posix.basename(rel)) });
+
 const OPS = {
+  async davStat({ base, path: p }) { const r = dav(base, p); return davEntry(r.full, r.rel); },
+  async davList({ base, path: p }) {
+    const r = dav(base, p); const all = [davEntry(r.full, r.rel)]; if (all[0].type !== 'dir') return all;
+    for (const n of fs.readdirSync(r.full)) { // links that lead out of the folder and odd files are not shown
+      try { const rel = path.posix.join(r.rel, n); const x = dav(base, rel); const e = davEntry(x.full, rel); if (e.type === 'dir' || e.type === 'file') all.push(e); } catch { /* cannot be opened anyway */ }
+    }
+    return all;
+  },
+  async davGet({ base, path: p, start, end }) {
+    const r = dav(base, p); if (!fs.statSync(r.full).isFile()) fail(400, 'Not a file');
+    await new Promise((ok, bad) => { const rs = fs.createReadStream(r.full, { start: start || 0, ...(end === undefined || end === null ? {} : { end }) }); rs.pipe(process.stdout); rs.on('end', ok); rs.on('error', bad); });
+  },
+  async davPut({ base, path: p }) { // data on stdin, followed by a mark that says it is complete
+    const r = dav(base, p, { item: true }); if (r.st && !r.st.isFile()) fail(r.st.isDirectory() ? 405 : 403, 'Only files can be written');
+    const tmp = path.join(path.dirname(r.full), `.cp-upload-${process.pid}`); const END = '\nCP-DONE'; let tail = Buffer.alloc(0);
+    const fh = await fs.promises.open(tmp, 'wx', r.st ? r.st.mode & 0o777 : 0o644);
+    try {
+      for await (const c of process.stdin) { tail = Buffer.concat([tail, c]); if (tail.length > END.length) { await fh.writeFile(tail.subarray(0, tail.length - END.length)); tail = tail.subarray(tail.length - END.length); } }
+      if (tail.toString('latin1') !== END) fail(400, 'The upload was not complete');
+      await fh.close(); fs.renameSync(tmp, r.full);
+    } catch (e) { await fh.close().catch(() => {}); fs.rmSync(tmp, { force: true }); throw e; }
+    const st = fs.statSync(r.full); return { created: !r.st, size: st.size, mtime: st.mtimeMs };
+  },
+  async davMkdir({ base, path: p }) { const r = dav(base, p, { item: true }); if (r.st) fail(405, 'It already exists'); fs.mkdirSync(r.full); return {}; },
+  async davDelete({ base, path: p }) { const r = dav(base, p, { item: true }); if (!r.st) fail(404, 'Not found'); fs.rmSync(r.full, { recursive: true, force: true }); return {}; },
+  async davMove(a) { return davTransfer(a, (from, to) => fs.renameSync(from, to)); },
+  async davCopy(a) { return davTransfer(a, copyRecursive, true); },
   async list({ path: p, hidden = true }) {
     const r = resolve(p);
     if (!fs.statSync(r.full).isDirectory()) fail(400, 'Not a folder');
@@ -509,6 +552,17 @@ function readStdin(limit) {
     process.stdin.on('end', () => ok(Buffer.concat(chunks)));
     process.stdin.on('error', bad);
   });
+}
+
+function davTransfer({ base, path: p, to, overwrite }, go, copying) {
+  const a = dav(base, p, { item: true }); if (!a.st) fail(404, 'Not found'); if (copying) dav(base, p); // a link that leads out is not copied
+  const b = dav(base, to, { item: true });
+  if (a.full === b.full || `${b.full}/`.startsWith(`${a.full}/`) || `${a.full}/`.startsWith(`${b.full}/`)) fail(403, 'It cannot go there');
+  if (b.st && !overwrite) fail(412, 'It already exists');
+  if (!b.st) { go(a.full, b.full); return { created: true }; }
+  const old = path.join(path.dirname(b.full), `.cp-old-${process.pid}`); fs.renameSync(b.full, old); // comes back when the transfer fails
+  try { go(a.full, b.full); } catch (e) { fs.rmSync(b.full, { recursive: true, force: true }); fs.renameSync(old, b.full); throw e; }
+  fs.rmSync(old, { recursive: true, force: true }); return { created: false };
 }
 
 (async () => {

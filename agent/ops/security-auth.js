@@ -37,7 +37,7 @@ function checkFeature(ctx, id) {
 // or give itself lasting root access (SSH keys, sudo, firewall, root password, terminals, hooks run as root).
 const NEVER = [/^(auth|twofactor|apitokens|secpolicy)\./, /^(rootssh|sudousers|sshauth|hostaccess|ssh|terminal|term|hooks?|devel|shell)\./,
   /root_?pass/i, /sso|pmaSession|pmaEnd/i, /^webmail\./, /^settings\.setSecurity$/,
-  /^resellers\.(save|setPrivileges)$/, /^conf\.setApacheInclude$/, /^php\.saveServerIni$/]; // new admin logins; free-form Apache and PHP configuration read as root
+  /^resellers\.(save|setPrivileges)$/, /^conf\.setApacheInclude$/, /^php\.saveServerIni$/, /^offsite\.save$/, /^panelupdate\.(run|setBranch)$/]; // new admin logins; free-form Apache and PHP configuration read as root
 const never = (op) => NEVER.some((re) => re.test(op));
 const allOps = () => require('../cpd').OPS;
 function usableBy(def, actor) {

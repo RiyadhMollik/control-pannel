@@ -132,7 +132,11 @@ async function describe(store, account) {
   return {
     format: 1, created: Date.now(), account: a, systemPassword: linux.passwordHash(account),
     domains: store.all('SELECT * FROM domains WHERE account = ?', account),
+    wildcards: store.all('SELECT parent, docroot FROM wildcards WHERE account = ?', account),
     ftp: store.all('SELECT * FROM ftp_accounts WHERE account = ?', account),
+    dnssec: require('../ops/dnssec').exportKeys(store, account),
+    calendars: await require('../ops/calendar').exportAll(store, account).catch(() => []),
+    webdisk: store.all('SELECT login, dir, readonly, enabled, hash, created FROM webdisk_accounts WHERE account = ?', account),
     git: store.all('SELECT * FROM git_repos WHERE account = ?', account),
     remoteMysql: store.all('SELECT * FROM remote_mysql WHERE account = ?', account),
     dnsZones: store.all('SELECT zone FROM dns_zones WHERE account = ?', account).map(({ zone }) => ({ zone, records: store.all('SELECT name, ttl, type, value FROM dns_records WHERE zone = ?', zone) })),

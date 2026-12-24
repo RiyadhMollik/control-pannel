@@ -49,6 +49,7 @@ async function recreate(ctx, meta, { password: newPw = null } = {}) {
   for (const f of meta.ftp || []) {
     ctx.store.run('INSERT OR IGNORE INTO ftp_accounts (login, account, dir, quota_mb, hash, created) VALUES (?,?,?,?,?,?)', f.login, a.username, f.dir, f.quota_mb, f.hash, f.created);
   }
+  for (const w of meta.webdisk || []) ctx.store.run('INSERT OR IGNORE INTO webdisk_accounts (login, account, dir, readonly, enabled, hash, created) VALUES (?,?,?,?,?,?,?)', w.login, a.username, w.dir, w.readonly ? 1 : 0, w.enabled ? 1 : 0, w.hash, w.created || Date.now());
   for (const g of meta.git || []) ctx.store.run('INSERT OR IGNORE INTO git_repos (account, path, name, clone_url, created) VALUES (?,?,?,?,?)', a.username, g.path, g.name, g.clone_url, g.created);
   for (const r of meta.remoteMysql || []) ctx.store.run('INSERT OR IGNORE INTO remote_mysql (account, host, comment) VALUES (?,?,?)', a.username, r.host, r.comment);
   await restoreConfig(ctx, a.username, meta);
@@ -66,6 +67,7 @@ async function restoreConfig(ctx, user, meta) {
     store.run('INSERT INTO domains (domain, account, type, docroot, php_version, parent, created) VALUES (?,?,?,?,?,?,?)',
       d.domain, user, d.type, d.type === 'alias' ? null : d.docroot, d.php_version, d.parent || null, d.created || Date.now());
   }
+  for (const w of meta.wildcards || []) if (store.get("SELECT 1 FROM domains WHERE domain = ? AND account = ? AND type IN ('main','addon')", w.parent, user)) store.run('INSERT OR REPLACE INTO wildcards (parent, account, docroot, created) VALUES (?,?,?,?)', w.parent, user, w.docroot, Date.now());
   const dns = require('../lib/dns');
   if (await dns.available()) {
     for (const z of meta.dnsZones || []) {
@@ -87,6 +89,7 @@ async function restoreConfig(ctx, user, meta) {
       });
       await dns.writeZone(store, z.zone).catch(() => {});
     }
+    await require('./dnssec').importKeys(store, user, meta.dnssec).catch((e) => console.error('[cpd] DNSSEC keys:', e.message));
   }
   for (const r of meta.redirects || []) {
     store.run('INSERT INTO redirects (account, domain, path, code, target, www, wildcard) VALUES (?,?,?,?,?,?,?)', user, r.domain, r.path, r.code, r.target, r.www, r.wildcard);
@@ -165,12 +168,14 @@ async function runAll(store, { reason = 'scheduled' } = {}) {
         if (skip.has(username)) { log(`${username}: left out (Backup User Selection)`); continue; }
         try {
           const r = await bk.createBackup(store, username, path.join(dest, `${username}.tar.gz`), (l) => log(`${username}: ${l}`), { databases: cfg.databases });
+          store.setSetting('backup_foreign', store.setting('backup_foreign', []).filter((x) => x !== `${day}/${username}`));
           log(`${username}: done (${(r.size / 1048576).toFixed(1)} MB)`); n++;
         } catch (e) { ok = false; log(`${username}: FAILED ${e.message}`); }
       }
       // Retention: keep the newest N dated folders.
       const dated = fs.readdirSync(cfg.destination).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort().reverse();
       for (const old of dated.slice(cfg.retention)) { fs.rmSync(path.join(cfg.destination, old), { recursive: true, force: true }); log(`Removed old backup ${old}`); }
+      if (n && !(await require('./offsite').sendAll(store, cfg.destination, day, log))) ok = false;
     } catch (e) { ok = false; log(`FAILED: ${e.message}`); }
     store.run('UPDATE backup_runs SET finished = ?, ok = ?, accounts = ? WHERE id = ?', Date.now(), ok ? 1 : 0, n, id);
     store.setSetting('backup_last_day', day);
@@ -294,8 +299,8 @@ const ops = {
     schema: v.obj({ date: dateS, account: v.str({ re: v.RE.username }) }),
     target: (a) => `${a.account} from ${a.date}`,
     async handler({ date, account }, ctx) {
-      const log = [];
-      await restore.restoreAccount(ctx, serverBackup(ctx, date, account), { trusted: true, overwrite: true, expect: account, log: (l) => log.push(l) });
+      const log = []; const trusted = !ctx.store.setting('backup_foreign', []).includes(`${date}/${account}`);
+      await restore.restoreAccount(ctx, serverBackup(ctx, date, account), { trusted, overwrite: true, expect: account, log: (l) => log.push(l) });
       return { log };
     },
   },
@@ -416,4 +421,4 @@ function start({ store }) {
   }, 60 * 1000).unref();
 }
 
-module.exports = { ops, start, runAll, recreate, restoreConfig, streamBody };
+module.exports = { ops, start, config, runAll, recreate, restoreConfig, streamBody };

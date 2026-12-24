@@ -33,14 +33,14 @@ if [ "${CP_SKIP_APT:-}" != 1 ]; then
     mysql-server \
     openssl ca-certificates curl xz-utils acl quota zip unzip tar gzip bzip2 rsync cron procps psmisc util-linux \
     pure-ftpd imagemagick git apache2-utils bind9 bind9-utils certbot \
-    logrotate openssh-server sudo nftables gnupg whois traceroute python3 python3-venv python3-pip \
+    logrotate rclone bubblewrap openssh-server sudo nftables gnupg whois traceroute python3 python3-venv python3-pip \
     libapache2-mod-security2 modsecurity-crs clamav clamav-freshclam
   # Email: Postfix, Dovecot, OpenDKIM, SpamAssassin, Roundcube.
   echo "postfix postfix/main_mailer_type select Internet Site" | debconf-set-selections
   echo "postfix postfix/mailname string $(hostname -f 2>/dev/null || hostname)" | debconf-set-selections
   echo 'roundcube-core roundcube/dbconfig-install boolean false' | debconf-set-selections
   apt-get install -y -q --no-install-recommends postfix dovecot-imapd dovecot-pop3d dovecot-lmtpd dovecot-sieve dovecot-managesieved \
-    opendkim opendkim-tools spamassassin spamd spamc spamass-milter roundcube-core roundcube-sqlite3 roundcube-plugins php-sqlite3 dnsutils
+    opendkim opendkim-tools spamassassin spamd spamc spamass-milter roundcube-core roundcube-sqlite3 roundcube-plugins python3-radicale php-sqlite3 dnsutils
   # phpMyAdmin without its own web-server or database setup: the panel serves it and signs users in.
   echo 'phpmyadmin phpmyadmin/dbconfig-install boolean false' | debconf-set-selections
   echo 'phpmyadmin phpmyadmin/reconfigure-webserver multiselect' | debconf-set-selections
@@ -86,10 +86,21 @@ for d in agent web shared templates; do
   cp -a "$SRC/$d" "$PREFIX/app/$d.new"
   rm -rf "$PREFIX/app/$d" && mv "$PREFIX/app/$d.new" "$PREFIX/app/$d"
 done
+# For the upgrade tool: this installer, and the version it installed (unknown when it did not come from Git).
+[ "$SRC/install.sh" -ef "$PREFIX/app/install.sh" ] || install -m 0755 "$SRC/install.sh" "$PREFIX/app/install.sh"
+COMMIT="${CP_COMMIT:-$(git -c safe.directory="$SRC" -C "$SRC" rev-parse HEAD 2>/dev/null || true)}"
+case "$COMMIT" in *[!0-9a-f]*) COMMIT="" ;; esac
+printf '%s\n' "$COMMIT" > "$PREFIX/app/COMMIT"
 chown -R root:root "$PREFIX" && chmod -R go-w "$PREFIX"
 
 # ---------------------------------------------------------------- users and directories
 id cp-panel >/dev/null 2>&1 || useradd --system --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin cp-panel
+# Jailed shell: bwrap builds the jail and is setuid root for that, so only accounts with a jailed shell may run it.
+getent group cp-jail >/dev/null || groupadd --system cp-jail
+if [ -x /usr/bin/bwrap ]; then
+  dpkg-statoverride --list /usr/bin/bwrap >/dev/null || dpkg-statoverride --update --add root cp-jail 4750 /usr/bin/bwrap
+  install -m 0755 -o root -g root "$SRC/agent/helper/jailshell.sh" /usr/local/bin/cp-jailshell
+fi
 install -d -m 0700 -o root -g root /var/lib/cp
 install -d -m 0755 /etc/cp /etc/cp/nginx /etc/cp/nginx/redirect-https /etc/cp/ssl/domains
 install -d -m 0750 -o root -g cp-panel /etc/cp/ssl
@@ -117,6 +128,7 @@ chmod 0640 /etc/cp/ssl/panel.key && chmod 0644 /etc/cp/ssl/panel.crt
 say "Configuring nginx (front end on :80/:443)"
 install -m 0644 "$SRC/templates/nginx-http.conf" /etc/nginx/conf.d/cp-http.conf
 install -m 0644 "$SRC/templates/nginx-proxy.conf" /etc/cp/nginx/proxy.conf
+install -m 0644 "$SRC/templates/nginx-automail.conf" /etc/cp/nginx/automail.conf
 rm -f /etc/nginx/sites-enabled/default
 cat > /etc/nginx/sites-enabled/000-cp-default.conf <<'EOF'
 # Managed by the control panel: requests for unknown hosts.
@@ -308,6 +320,17 @@ UMask=0022
 [Install]
 WantedBy=multi-user.target
 EOF
+# Calendars and contacts: Radicale as a user of its own, reachable only through cp-web.
+if [ -d /usr/lib/python3/dist-packages/radicale ]; then
+  id cp-calendar >/dev/null 2>&1 || useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin cp-calendar
+  install -d -o cp-calendar -g cp-calendar -m 0700 /var/lib/cp-calendar /var/lib/cp-calendar/data
+  [ -s /var/lib/cp-calendar/secret ] || (umask 077; head -c 32 /dev/urandom | base64 | tr -d '\n=+/' > /var/lib/cp-calendar/secret)
+  chown root:cp-calendar /var/lib/cp-calendar/secret; chmod 0640 /var/lib/cp-calendar/secret
+  install -d -m 0755 "$PREFIX/calendar"
+  install -m 0644 "$SRC/templates/calendar/config" "$SRC/templates/calendar/cp_calendar_auth.py" "$PREFIX/calendar/"
+  install -m 0644 "$SRC/templates/calendar/cp-calendar.service" /etc/systemd/system/cp-calendar.service
+  systemctl daemon-reload; systemctl enable cp-calendar >/dev/null 2>&1; systemctl restart cp-calendar || true
+fi
 cat > /etc/systemd/system/cp-web.service <<EOF
 [Unit]
 StartLimitIntervalSec=0
@@ -383,7 +406,7 @@ fi
 
 # ---------------------------------------------------------------- firewall
 if command -v ufw >/dev/null && ufw status | grep -q 'Status: active'; then
-  for p in 21 25 80 110 143 443 465 587 993 995 2083 2087 2096; do ufw allow "$p/tcp" >/dev/null; done
+  for p in 21 25 80 110 143 443 465 587 993 995 2078 2080 2083 2087 2096; do ufw allow "$p/tcp" >/dev/null; done
   ufw allow 53 >/dev/null
   ufw allow 30000:30100/tcp >/dev/null
 fi

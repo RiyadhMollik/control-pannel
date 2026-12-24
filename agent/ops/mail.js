@@ -137,6 +137,15 @@ async function deliverability(ctx, domain) {
 }
 
 const ops = {
+  // For mail programs that look up their settings (web/automail.js). Public: it only says which server handles a domain's mail.
+  'mail.clientConfig': {
+    role: 'public', read: true, schema: v.obj({ domain: v.str({ re: v.RE.domain, lower: true }) }),
+    handler({ domain }, ctx) {
+      const d = ctx.store.get("SELECT COALESCE(m.routing, 'local') routing FROM domains d LEFT JOIN mail_domains m ON m.domain = d.domain WHERE d.domain = ?", domain);
+      if (!d || d.routing === 'remote') throw ctx.httpError(404, 'Mail for this domain is not handled here');
+      return { host: require('os').hostname() };
+    },
+  },
   // ---------------------------------------------------------------- Email Accounts
   'email.list': {
     role: 'account', feature: 'email_accounts', read: true,

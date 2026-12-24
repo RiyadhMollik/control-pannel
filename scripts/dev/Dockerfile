@@ -12,7 +12,7 @@ RUN echo 'postfix postfix/main_mailer_type select Internet Site' | debconf-set-s
        libapache2-mod-security2 modsecurity-crs clamav clamav-freshclam \
        pure-ftpd imagemagick git apache2-utils lftp bind9 bind9-utils certbot pebble \
        postfix dovecot-imapd dovecot-pop3d dovecot-lmtpd dovecot-sieve dovecot-managesieved opendkim opendkim-tools \
-       spamassassin spamd spamc spamass-milter roundcube-core roundcube-sqlite3 roundcube-plugins php-sqlite3 swaks \
+       spamassassin spamd spamc spamass-milter roundcube-core roundcube-sqlite3 roundcube-plugins python3-radicale php-sqlite3 swaks \
     && echo 'phpmyadmin phpmyadmin/dbconfig-install boolean false' | debconf-set-selections \
     && echo 'phpmyadmin phpmyadmin/reconfigure-webserver multiselect' | debconf-set-selections \
     && apt-get install -y -q --no-install-recommends phpmyadmin \

@@ -47,6 +47,21 @@
     body.append(f);
   });
 
+  CP.views.reseller_ips = (root, params) => pickReseller(root, params, async (body, username) => {
+    const d = await rpc('resellerips.get', { username });
+    const f = html(`<form><div class="panel"><div class="ph">Main Shared Address</div><div class="pb"><label class="f"><span>New accounts of ${esc(username)} use</span><select name="shared" class="mono"><option value="">${esc(d.main)} (the server's shared address)</option>
+      ${d.addresses.filter((a) => a.ip !== d.main && (!a.reserved || a.ip === d.shared)).map((a) => `<option ${a.ip === d.shared ? 'selected' : ''}>${esc(a.ip)}</option>`).join('')}</select><span class="f-help">Accounts that exist already keep their address.</span></label></div></div>
+      <div class="panel"><div class="ph">Other Addresses This Reseller May Use</div><div class="pb"><p class="small muted">With these, the reseller can use Change Site’s IP Address for their own accounts.</p>${d.addresses.filter((a) => a.ip !== d.main).map((a) => `<label class="check"><input type="checkbox" data-ip="${esc(a.ip)}" ${d.delegated.includes(a.ip) ? 'checked' : ''} ${a.reserved ? 'disabled' : ''}> <span class="mono">${esc(a.ip)}</span> <span class="small muted">${a.accounts} account(s)${a.reserved ? ', reserved' : ''}${a.others.length ? `, also ${esc(a.others.join(', '))}` : ''}</span></label>`).join('') || '<p>The server has no other addresses. <a href="#/ip_add">Add one</a>.</p>'}</div></div>
+      <div class="btn-row"><button class="btn primary" type="submit">Save</button></div></form>`);
+    onSubmit(f, async (x) => { await rpc('resellerips.set', { username, shared: x.shared || null, delegated: CP.$$('[data-ip]:checked', f).map((i) => i.dataset.ip) }); CP.toast('Saved'); });
+    body.append(f);
+  });
+  CP.views.reseller_reset = (root, params) => pickReseller(root, params, async (body, username) => {
+    const p = html(`<div class="panel"><div class="ph">Reset ${esc(username)}</div><div class="pb"><p>This gives <b>${esc(username)}</b> every reseller privilege again and removes their totals, nameservers and addresses. Their accounts, packages and password stay.</p></div></div>`);
+    $('.pb', p).append(CP.actions([{ label: 'Reset Reseller', cls: 'danger', onClick: async () => { if (!await CP.confirm('Reset Reseller', `Reset <b>${esc(username)}</b>? Limits you set for this reseller no longer apply.`, { label: 'Reset', danger: true })) return; try { await rpc('resellers.reset', { username }); CP.toast('Reset'); } catch (e) { CP.fail(e); } } }]));
+    body.append(p);
+  });
+
   CP.views.email_resellers = (root) => CP.kit.announce(root, { op: 'resellers.email', who: 'resellers', accounts: false });
 
   const usageOf = (used, mb) => `${esc(CP.bytes(used))} / ${esc(CP.mb(mb))}`;

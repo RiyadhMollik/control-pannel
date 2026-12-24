@@ -111,12 +111,28 @@ A tool without a page is shown in the menus as not yet available.
 - Node.js and Python apps run in their own systemd units, as the account, with memory, CPU and process limits. Their sockets are in `/run/cp-apps`.
 - The terminal needs a session, a matching Origin and a single-use token, and its whole unit is stopped when the connection ends.
 
+### How the newer services stay safe
+- **Web Disk** (port 2078): `web/webdisk.js` speaks WebDAV and `agent/ops/webdisk.js` checks the login on every request. File work runs as the account in `agent/helper/userop.js`, and every path must stay inside the login's folder after links are resolved. An upload only replaces a file once it has arrived completely.
+- **Calendars and contacts** (port 2080): `web/calendar.js` checks the mailbox password with the agent, then passes the request to Radicale on 127.0.0.1:2095. Radicale only accepts a secret that local users cannot read. Data of a deleted mailbox is moved aside at once and removed after 14 days.
+- Operations marked `internal` in the agent are for `cp-web` itself. They are refused as soon as a panel user or API token is attached to the call.
+- **Jailed shell**: `/usr/local/bin/cp-jailshell` starts bubblewrap. Only the group `cp-jail` may run the setuid copy. Website PHP runs outside this jail, as the same account.
+- **Off-server backups** use rclone. Its settings are passed in the environment and never written to a file that accounts can read.
+- **DNSSEC**: BIND signs the zones in `/var/lib/bind/cp`. DNSSEC cannot be switched off while the registrar still has the DS record. The keys are part of the server's own backups.
+- **IPv6**: when a zone is written, each A record with the account's IPv4 address gets a matching AAAA record, unless the name has its own.
+- **Panel upgrade**: only a commit that builds on the installed one is accepted. It runs in its own unit, saves the program and the database first, and puts them back when the new version does not answer.
+
+### Languages
+Texts are written in English in the pages. `web/ui/common/lang.js` replaces texts that match an entry in `web/ui/common/locales/*.json` exactly, so a missing translation stays English.
+
 ### Files the panel keeps on the server
 
 | Path | Contents |
 |---|---|
 | `/etc/cp/hooks` | Scripts that Manage Hooks may run, owned by root |
 | `/etc/cp/apps` | Settings of Node.js and Python apps |
+| `/var/lib/cp/update` | The saved previous version and the log of the last panel upgrade |
+| `/var/lib/cp-calendar` | Calendars and contacts |
+| `/var/lib/bind/cp` | Signed DNS zones and their keys |
 | `/etc/cp/web-templates` | Default page, suspended page and new-account files |
 | `/etc/cp/apache/modsec-off` | Domains with ModSecurity switched off |
 | `/var/log/cp/removed` | Logs of removed domains, kept for 30 days |

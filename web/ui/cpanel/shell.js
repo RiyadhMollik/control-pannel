@@ -44,6 +44,7 @@
       search: { placeholder: 'Search Tools (/)', find: async (q) => CP.matchTools(tools, q).slice(0, 10).map((t) => ({ group: 'Tools', title: t.title, sub: t.sub, icon: t.icon, href: `#/${t.id}` })) },
       menu: [
         ...['password_security', 'contact_info', 'change_style'].filter((id) => byId[id]).map((id) => ({ label: byId[id].title, icon: byId[id].icon, href: `#/${id}` })),
+        { label: 'Change Language', icon: 'globe', onClick: CP.lang.choose },
         { label: 'Log Out', icon: 'logout', onClick: CP.logout },
       ],
     });

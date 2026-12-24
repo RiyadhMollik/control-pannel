@@ -139,6 +139,21 @@ const ops = {
     },
   },
 
+  // Adds the records mail programs look for to existing zones. Names that are already used are left alone.
+  'dnsadmin.addMailSetup': {
+    role: 'root', schema: v.obj({}),
+    async handler(_, { store }) {
+      const log = [];
+      for (const { zone } of store.all("SELECT z.zone FROM dns_zones z JOIN domains d ON d.domain = z.zone LEFT JOIN mail_domains m ON m.domain = z.zone WHERE COALESCE(m.routing, 'local') != 'remote' AND d.type != 'sub' ORDER BY z.zone")) {
+        const used = new Set(store.all('SELECT name FROM dns_records WHERE zone = ?', zone).map((r) => r.name));
+        const add = dns.expand(store, dns.mailSetup('%hostname%'), { domain: zone }).filter((r) => !used.has(r.name));
+        if (!add.length) continue;
+        store.tx(() => { for (const r of add) store.run('INSERT INTO dns_records (zone, name, ttl, type, value) VALUES (?,?,?,?,?)', zone, r.name, dns.ttlFor(store), r.type, dns.normalize(r.type, r.value)); });
+        try { await dns.writeZone(store, zone); log.push(`${zone}: added ${add.map((r) => r.name).join(', ')}`); } catch (e) { log.push(`${zone}: FAILED ${e.message}`); }
+      }
+      return { log: log.length ? log : ['Every domain already has these records.'] };
+    },
+  },
   'dnsadmin.routing': {
     role: 'admin', read: true, schema: v.obj({}),
     handler(_, ctx) {

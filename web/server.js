@@ -23,7 +23,7 @@ let IDLE = 60 * 60 * 1000; // sessions expire after this long without requests (
 let SAME_IP = false; // refuse a session from another address than the one that logged in (Tweak Settings)
 const RECHECK = 30 * 1000; // re-validate the actor with the agent this often
 // Ops the browser can never call directly (they have their own endpoints, or are install-time only).
-const BLOCKED = new Set(['auth.login', 'auth.sso.redeem', 'auth.bootstrapRoot', 'auth.check', 'apitokens.authenticate']);
+const BLOCKED = new Set(['auth.login', 'auth.sso.redeem', 'auth.bootstrapRoot', 'auth.check', 'apitokens.authenticate', 'webdisk.login', 'webdisk.do', 'webdisk.get', 'webdisk.put', 'calendar.login', 'calendar.open']);
 // While a security policy wants something from this login first (a new password, two-factor set-up), only these work.
 const MUST_OPS = new Set(['auth.changePassword', 'twofactor.status', 'twofactor.begin', 'twofactor.enable']);
 
@@ -159,8 +159,10 @@ async function api(panel, req, res, p, url) {
     const s = await getSession(req, panel, { restrictedOk: true });
     // Ports as the browser sees them (they differ behind NAT or port mapping).
     const ports = { whm: Number(process.env.CP_WHM_PUBLIC_PORT || PANELS.whm.port), cpanel: Number(process.env.CP_CPANEL_PUBLIC_PORT || PANELS.cpanel.port) };
-    return send(res, 200, s ? { panel, branding, ports, actor: s.actor, csrf: s.csrf } : { panel, branding, ports, actor: null });
+    const languages = await call('locales.list', {}, null).catch(() => ({ default: 'en', custom: [] }));
+    return send(res, 200, s ? { panel, branding, ports, languages, actor: s.actor, csrf: s.csrf } : { panel, branding, ports, languages, actor: null });
   }
+  if (p === '/api/locale' && req.method === 'GET') return send(res, 200, await call('locales.messages', { code: url.searchParams.get('code') || '' }, null));
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     // Same-origin requests only (the session cookie is SameSite=Strict as well).
     const origin = req.headers.origin;
@@ -431,10 +433,14 @@ function start() {
   }, webmailHandler());
   w.headersTimeout = 30000;
   w.on('error', (e) => console.error(`[cp-web] webmail port ${wport}: ${e.message}`));
+  const tls = DEV ? null : { key: fs.readFileSync(path.join(SSL_DIR, 'panel.key')), cert: fs.readFileSync(path.join(SSL_DIR, 'panel.crt')), minVersion: 'TLSv1.2' };
+  require('./webdisk').start(Number(process.env.CP_WEBDISK_PORT || 2078), BIND, tls);
+  require('./calendar').start(Number(process.env.CP_CALENDAR_PORT || 2080), BIND, tls);
   w.listen(wport, BIND, () => console.log(`[cp-web] Webmail on ${DEV ? 'http' : 'https'}://${BIND}:${wport}`));
 }
 
 if (require.main === module) {
+  require('./automail').start(Number(process.env.CP_AUTOMAIL_PORT || 2094));
   // One request's unexpected error must not end the service, and with it everyone's session.
   process.on('unhandledRejection', (e) => console.error('[cp-web] unhandled:', (e && e.stack) || e));
   start();

@@ -37,8 +37,8 @@ case "$cmd" in
       # the container's own cgroup namespace (no --privileged).
       docker run -d -t --name "$NAME" --hostname server.cp.test \
         --cgroupns=private --security-opt writable-cgroups=true --tmpfs /run --tmpfs /run/lock \
-        --cap-add SYS_ADMIN --cap-add DAC_READ_SEARCH --cap-add SYS_NICE --cap-add NET_ADMIN --security-opt apparmor=unconfined --security-opt seccomp=unconfined \
-        -p 127.0.0.1:${P}087:2087 -p 127.0.0.1:${P}083:2083 -p 127.0.0.1:${P}096:2096 -p "127.0.0.1:$HTTP_PORT:80" "$IMAGE" >/dev/null
+        --cap-add SYS_ADMIN --cap-add DAC_READ_SEARCH --cap-add SYS_NICE --cap-add NET_ADMIN --cap-add SYS_PTRACE --security-opt apparmor=unconfined --security-opt seccomp=unconfined \
+        -p 127.0.0.1:${P}087:2087 -p 127.0.0.1:${P}083:2083 -p 127.0.0.1:${P}096:2096 -p 127.0.0.1:${P}078:2078 -p 127.0.0.1:${P}080:2080 -p "127.0.0.1:$HTTP_PORT:80" "$IMAGE" >/dev/null
     else docker start "$NAME" >/dev/null; fi
     for _ in $(seq 30); do docker exec "$NAME" systemctl is-system-running 2>/dev/null | grep -qE 'running|degraded' && break; sleep 1; done
     install_code ;;

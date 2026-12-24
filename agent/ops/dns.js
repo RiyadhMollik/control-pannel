@@ -171,4 +171,4 @@ const ops = {
   },
 };
 
-module.exports = { ops };
+module.exports = { ops, zoneFor };

@@ -64,8 +64,9 @@ const ops = {
       if ((open.get(me) || 0) >= MAX_OPEN) throw ctx.httpError(429, `You already have ${MAX_OPEN} terminals open`);
       const { sock, leftover, reply } = ctx.stream;
       const started = Date.now();
-      const child = spawnConfined(account, 'term', ['/usr/bin/python3', '-I', PTY, String(cols), String(rows), '/bin/bash', '-l'], {
-        env: { TERM: 'xterm-256color', COLORTERM: 'truecolor', SHELL: '/bin/bash' }, memoryMb: 1024, tasks: 150,
+      const jailed = !!account && linux.ids(account).shell === linux.JAIL;
+      const child = spawnConfined(account, 'term', ['/usr/bin/python3', '-I', PTY, String(cols), String(rows), ...(jailed ? [linux.JAIL, '-l'] : ['/bin/bash', '-l'])], {
+        env: { TERM: 'xterm-256color', COLORTERM: 'truecolor', SHELL: '/bin/bash' }, memoryMb: 1024, tasks: 150, jail: jailed,
       });
       open.set(me, (open.get(me) || 0) + 1);
       ctx.audit(account || 'root', 'terminal opened');

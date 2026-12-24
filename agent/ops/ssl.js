@@ -40,6 +40,13 @@ function vhostNames(store, d) {
   if (d.type === 'main') for (const a of store.all("SELECT domain FROM domains WHERE account = ? AND type = 'alias'", d.account)) names.push(a.domain, `www.${a.domain}`);
   return names;
 }
+// AutoSSL also covers the names mail programs ask for settings, when mail for the domain is handled here.
+function autosslNames(store, d) {
+  const names = vhostNames(store, d); if (d.type === 'sub' || !require('../lib/mail').available()) return names;
+  const aliases = d.type === 'main' ? store.all("SELECT domain FROM domains WHERE account = ? AND type = 'alias'", d.account).map((a) => a.domain) : [];
+  const remote = (n) => { const m = n.replace(/^auto(config|discover)\./, ''); const r = store.get('SELECT routing FROM mail_domains WHERE domain = ?', m); return r && r.routing === 'remote'; };
+  return [...names, ...require('../lib/webconf').mailSetupNames({ ...d, aliases }).filter((n) => !remote(n))];
+}
 const daysLeft = (t) => Math.floor((t - Date.now()) / DAY);
 
 // Installs a certificate (validated) on a domain and reloads the web server; rolls back on failure.
@@ -123,7 +130,7 @@ async function autosslAccount(store, account, log) {
     if (!a || a.suspended) { log(`${account}: skipped (suspended)`); return; }
     if (require('./packages').disabledFeatures(store, a.package).has('ssl_status')) { log(`${account}: skipped (AutoSSL is not in the package)`); return; }
     for (const d of store.all("SELECT * FROM domains WHERE account = ? AND type != 'alias' ORDER BY type, domain", account)) {
-      const wanted = vhostNames(store, d);
+      const wanted = autosslNames(store, d);
       const why = needsCert(store, d, wanted);
       if (!why) { log(`${d.domain}: certificate is valid, nothing to do`); continue; }
       const ok = [];
@@ -132,6 +139,9 @@ async function autosslAccount(store, account, log) {
         if (c.ok) ok.push(n); else log(`${d.domain}: excluded ${n} (${c.why})`);
       }
       if (!ok.includes(d.domain)) { log(`${d.domain}: cannot issue (${why}); the domain itself failed the check`); continue; }
+      // Asking again for the same names would only use up the certificate authority's limits.
+      const inst = store.get('SELECT * FROM ssl_installed WHERE domain = ?', d.domain);
+      if (inst && inst.source === 'autossl' && daysLeft(inst.not_after) >= renewDays(store) && ok.every((n) => JSON.parse(inst.names).includes(n))) { log(`${d.domain}: certificate is valid for every name that points to this server`); continue; }
       try {
         const got = await certbot(store, ok, a.email || store.setting('contact_email', ''));
         await install(store, account, d.domain, got.cert, got.key, got.chain, 'autossl');

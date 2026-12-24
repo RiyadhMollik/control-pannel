@@ -19,7 +19,7 @@
         <label class="f"><span>Package Name</span><input type="text" name="name" maxlength="64" value="${esc(pkg ? pkg.name : '')}"></label></div></div>
       <div class="panel"><div class="ph">Resources</div><div class="pb"><div class="grid2 lims"></div></div></div>
       <div class="panel"><div class="ph">Settings</div><div class="pb">
-        <label class="check f"><input type="checkbox" name="shell" ${pkg && pkg.limits.shell ? 'checked' : ''} ${session.actor.role === 'root' ? '' : 'disabled'}> Shell Access (Terminal and SSH)</label>
+        <label class="f"><span>Shell Access (Terminal and SSH)</span><select name="shell" ${session.actor.role === 'root' ? '' : 'disabled'}>${[['', 'None'], ['jail', 'Jailed shell (recommended)'], ['normal', 'Normal shell']].map(([k, l]) => `<option value="${k}" ${k === (pkg && pkg.limits.shell ? (pkg.limits.jail ? 'jail' : 'normal') : '') ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         <label class="check f"><input type="checkbox" name="cgi" ${!pkg || pkg.limits.cgi ? 'checked' : ''}> CGI Access</label>
         <label class="f"><span>Feature List</span><select name="featureList">${lists.filter((l) => l.name !== 'disabled').map((l) => `<option ${pkg && pkg.featureList === l.name ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select></label>
       </div></div>
@@ -30,7 +30,7 @@
       ev.preventDefault(); CP.clearErrors(f);
       try {
         const d = CP.formData(f);
-        const limits = { shell: d.shell, cgi: d.cgi };
+        const limits = { shell: !!d.shell, jail: d.shell !== 'normal', cgi: d.cgi };
         for (const [k] of LIMITS) limits[k] = CP.readLimit(f, k);
         const saved = await CP.busy($('button[type=submit]', f), () => rpc('packages.save', { name: d.name, original: pkg ? pkg.name : undefined, featureList: d.featureList, limits }));
         CP.toast(`Package "${saved.name}" saved`);

@@ -10,10 +10,11 @@ const limitVal = v.optional(v.int({ min: 0, max: 1e9 }), null);
 const limitsSchema = v.obj({
   ...Object.fromEntries(LIMIT_KEYS.map((k) => [k, limitVal])),
   shell: v.optional(v.bool(), false),
+  jail: v.optional(v.bool(), true), // shell access inside a jail
   cgi: v.optional(v.bool(), true),
 }, { extra: false });
 const DEFAULT_LIMITS = { disk_mb: null, bw_mb: null, addon_domains: null, sub_domains: null, alias_domains: null, email_accounts: null,
-  email_quota_mb: 1024, databases: null, ftp_accounts: null, forwarders: null, autoresponders: null, max_email_per_hour: 500, shell: false, cgi: true };
+  email_quota_mb: 1024, databases: null, ftp_accounts: null, forwarders: null, autoresponders: null, max_email_per_hour: 500, shell: false, jail: true, cgi: true };
 const fill = (l) => { const o = { ...DEFAULT_LIMITS, ...l }; for (const k of LIMIT_KEYS) if (o[k] === undefined) o[k] = null; return o; };
 
 function parsePkg(r) { return r && { name: r.name, owner: r.owner, featureList: r.feature_list, limits: fill(JSON.parse(r.limits)), created: r.created }; }

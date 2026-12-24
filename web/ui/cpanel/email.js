@@ -34,7 +34,7 @@
       search: true, empty: 'You have no email accounts yet.',
       columns: [
         { key: 'address', label: 'Account @ Domain', render: (r) => `<b>${esc(r.address)}</b> ${statusLine(r)}` },
-        { key: 'used', label: 'Storage: Used / Allocated', render: (r) => `${CP.meter(Math.round((r.used || 0) / 1048576), r.quota_mb).outerHTML || ''}<span class="small">${CP.bytes(r.used || 0)} / ${CP.mb(r.quota_mb)}</span>` },
+        { key: 'used', label: 'Storage: Used / Allocated', render: (r) => { const d = CP.html(`<div><span class="small">${CP.bytes(r.used || 0)} / ${CP.mb(r.quota_mb)}</span></div>`); d.prepend(CP.meter(Math.round((r.used || 0) / 1048576), r.quota_mb)); return d; } },
         { key: 'a', label: 'Actions', sort: false, render: (r) => CP.actions([
           { label: 'Check Email', icon: 'webmail', onClick: () => window.open(webmailUrl(r.address), '_blank', 'noopener') },
           { label: 'Manage', icon: 'edit', onClick: () => manage(r) },
@@ -65,12 +65,23 @@
     }
     function devices(r) {
       const host = location.hostname === '127.0.0.1' || location.hostname === 'localhost' ? d.server : location.hostname;
-      CP.modal({ title: 'Connect Devices', wide: true, buttons: [{ label: 'Close', value: true }], body: html(`<div>
+      const body = html(`<div>
+        <p>Outlook and Thunderbird usually set themselves up: enter the email address and password there.</p>
+        <p><button type="button" class="btn apple">Download Profile for iPhone, iPad and Mac</button></p>
         <p>Use these settings in your email program or phone. Use your full email address as the username.</p>
         <dl class="kv"><dt>Username</dt><dd class="mono">${esc(r.address)}</dd><dt>Password</dt><dd>The email account's password</dd>
         <dt>Incoming server</dt><dd class="mono">${esc(host)}</dd><dd>IMAP port 993 (SSL/TLS) or POP3 port 995 (SSL/TLS)</dd>
         <dt>Outgoing server (SMTP)</dt><dd class="mono">${esc(host)}</dd><dd>Port 465 (SSL/TLS) or 587 (STARTTLS); authentication required</dd>
-        <dt>Webmail</dt><dd class="mono">https://${esc(host)}:2096/</dd></dl></div>`) });
+        <dt>Webmail</dt><dd class="mono">https://${esc(host)}:2096/</dd></dl></div>`);
+      $('.apple', body).onclick = () => {
+        const id = () => crypto.randomUUID(); const s = (k, x) => `<key>${k}</key><string>${esc(x)}</string>`; const b = (k, x) => `<key>${k}</key><${x}/>`; const n = (k, x) => `<key>${k}</key><integer>${x}</integer>`;
+        const mail = `<dict>${s('PayloadType', 'com.apple.mail.managed')}${n('PayloadVersion', 1)}${s('PayloadIdentifier', `mail.${r.address}.account`)}${s('PayloadUUID', id())}${s('PayloadDisplayName', r.address)}${s('EmailAccountDescription', r.address)}${s('EmailAccountType', 'EmailTypeIMAP')}${s('EmailAddress', r.address)}`
+          + `${s('IncomingMailServerAuthentication', 'EmailAuthPassword')}${s('IncomingMailServerHostName', host)}${n('IncomingMailServerPortNumber', 993)}${b('IncomingMailServerUseSSL', 'true')}${s('IncomingMailServerUsername', r.address)}`
+          + `${s('OutgoingMailServerAuthentication', 'EmailAuthPassword')}${s('OutgoingMailServerHostName', host)}${n('OutgoingMailServerPortNumber', 465)}${b('OutgoingMailServerUseSSL', 'true')}${s('OutgoingMailServerUsername', r.address)}${b('OutgoingPasswordSameAsIncomingPassword', 'true')}</dict>`;
+        const plist = `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict>${s('PayloadType', 'Configuration')}${n('PayloadVersion', 1)}${s('PayloadIdentifier', `mail.${r.address}`)}${s('PayloadUUID', id())}${s('PayloadDisplayName', `Email: ${r.address}`)}<key>PayloadContent</key><array>${mail}</array></dict></plist>\n`;
+        const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([plist], { type: 'application/x-apple-aspen-config' })); a.download = `${r.address.replace(/[^\w.@-]/g, '_')}.mobileconfig`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      };
+      CP.modal({ title: 'Connect Devices', wide: true, buttons: [{ label: 'Close', value: true }], body });
     }
     async function del(r) {
       if (!await CP.confirm('Delete Email Account', `Delete <b>${esc(r.address)}</b> and all of its mail? This cannot be undone.`, { label: 'Delete', danger: true })) return;

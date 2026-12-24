@@ -492,3 +492,5 @@ table.t tr.detail > td, table.t tr.detail:hover > td { background: var(--panel-h
 .t-wrap { position: relative; }
 .acct-detail div > form + form { margin-top: 16px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.login-lang { position: fixed; top: 14px; right: 14px; width: auto; }
+.gap { margin-top: 16px; }

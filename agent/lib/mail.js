@@ -97,6 +97,7 @@ async function rebuild(store) {
   }
   const dovecotGid = gidOf('dovecot');
   writeAtomic(path.join(DOVECOT_DIR, 'passwd'), `${pw.join('\n')}\n`, 0o640, dovecotGid);
+  await require('../ops/calendar').sync(store).catch((e) => console.error('[cpd]', e.message));
   writeSso(store);
 
   // OpenDKIM: a key for every local domain (created once), signing for the domain and its subdomains.

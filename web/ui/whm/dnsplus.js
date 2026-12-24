@@ -13,6 +13,8 @@
 
   CP.views.email_dns_manager = async (root) => {
     const list = await rpc('dnsadmin.emailDomains');
+    root.append(html('<p>Mail programs such as Outlook and Thunderbird can find their settings through DNS. New domains get these records by themselves; add them to older domains here.</p>'),
+      CP.actions([{ label: 'Add Automatic Setup Records', onClick: (e) => srv.act(e, () => rpc('dnsadmin.addMailSetup')).then((r) => (r ? srv.showLog('Automatic setup records', r.log) : null)) }]));
     const edit = async (d) => {
       const body = html(`<form><label class="f"><span>Mail servers (MX)</span><textarea name="mx" class="mono" rows="3">${esc(d.mx.map((m) => m.replace(/\.$/, '')).join('\n'))}</textarea><span class="f-help">One per line: priority and host, for example "10 mail.example.com". The lowest number is tried first.</span></label>
         <label class="f"><span>SPF</span><input type="text" class="mono" name="spf" value="${esc(d.spf[0] || d.expectedSpf)}"><span class="f-help">Servers that may send mail for the domain.${d.spf.length > 1 ? ' The zone has more than one SPF record, which makes all of them invalid. Saving keeps only this one.' : ''}</span></label>

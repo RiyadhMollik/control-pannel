@@ -247,9 +247,15 @@ function sanitize(ctx, raw, { trusted = false } = {}) {
     account, systemPassword: str(raw.systemPassword, 300, linux.HASH), domains,
     ftp: pick(raw.ftp, (f) => (owned.has(String(f.login).split('@')[1]) && /^[a-z0-9][a-z0-9._-]{0,31}@[a-z0-9.-]{3,253}$/.test(f.login) && str(f.dir, 1024) !== null && !/[:\n]/.test(f.dir) && !f.dir.split('/').includes('..') && /^\$6\$[./A-Za-z0-9$]+$/.test(f.hash)
       ? { login: f.login, dir: path.posix.normalize(`/${f.dir}`), hash: f.hash, quota_mb: Number.isInteger(f.quota_mb) ? f.quota_mb : null, created: when(f.created) } : null)),
+    calendars: pick(raw.calendars, (c) => (owned.has(String(c.address).split('@')[1]) && typeof c.folder === 'string' && c.props && Array.isArray(c.items) ? { address: c.address, folder: c.folder, props: c.props, items: c.items.filter((i) => i && typeof i.name === 'string' && typeof i.text === 'string').slice(0, 50000).map((i) => ({ name: i.name, text: i.text })) } : null)),
+    // Keys only from the server's own backups: BIND reads these files.
+    dnssec: !trusted ? [] : pick(raw.dnssec, (z) => (dns.ZONE.test(z.zone) && owned.has(z.zone) ? { zone: z.zone, files: pick(z.files, (f) => (typeof f.text === 'string' && f.text.length < 10000 && f.name.startsWith(`K${z.zone}.+`) && /^\d{3}\+\d{5}\.(key|private|state)$/.test(f.name.slice(z.zone.length + 3)) ? { name: f.name, text: f.text } : null)) } : null)),
+    webdisk: pick(raw.webdisk, (w) => (owned.has(String(w.login).split('@')[1]) && /^[a-z0-9][a-z0-9._-]{0,31}@[a-z0-9.-]{3,253}$/.test(w.login) && str(w.dir, 1024) !== null && !/[\0-\x1f]/.test(w.dir) && !w.dir.split('/').includes('..') && /^scrypt\$[0-9a-f]{32}\$[0-9a-f]{128}$/.test(w.hash)
+      ? { login: w.login, dir: path.posix.normalize(`/${w.dir}`), readonly: !!w.readonly, enabled: !!w.enabled, hash: w.hash, created: when(w.created) } : null)),
     git: pick(raw.git, (g) => (str(g.path, 1024) && str(g.name, 200) ? { path: g.path, name: g.name, clone_url: str(g.clone_url, 1000), created: when(g.created) } : null)),
     remoteMysql: pick(raw.remoteMysql, (r) => op('databases', 'mysql.remoteAdd')({ host: r.host, comment: r.comment || '' }, '')),
     dnsZones: pick(raw.dnsZones, (z) => (dns.ZONE.test(z.zone) && owned.has(z.zone) ? { zone: z.zone, records: pick(z.records, (r) => (dns.TYPES.includes(r.type) ? { name: String(r.name), type: r.type, ttl: Math.max(60, Math.min(Number(r.ttl) || dns.DEFAULT_TTL, 604800)), value: String(r.value) } : null), 5000) } : null)),
+    wildcards: pick(raw.wildcards, (w) => { const d = domains.find((k) => k.domain === w.parent && ['main', 'addon'].includes(k.type)); return d && typeof w.docroot === 'string' && w.docroot.startsWith(`${home}/public_html/`) && /^\/[A-Za-z0-9._/-]+$/.test(w.docroot) && !w.docroot.split('/').includes('..') ? { parent: d.domain, docroot: w.docroot } : null; }),
     redirects: pick(raw.redirects, (r) => { const c = op('domains', 'redirects.add')({ domain: r.domain, path: r.path, code: r.code, target: r.target, www: r.www, wildcard: !!r.wildcard }, ''); return c.domain === '*' || owned.has(c.domain) ? { ...c, path: `/${c.path.replace(/^\/+/, '')}`, wildcard: c.wildcard ? 1 : 0 } : null; }),
     webSettings: pick(raw.webSettings, (w) => {
       if (known[w.key]) return { key: w.key, value: JSON.stringify(known[w.key](JSON.parse(w.value))) };
@@ -417,6 +423,7 @@ async function restoreAccount(ctx, file, { trusted = false, overwrite = false, e
     if (require('./mail').available()) {
       await require('./mail').rebuild(ctx.store).catch((e) => fail(`email: ${e.message}`));
       await require('./mail').writeAllSieve(ctx.store, user).catch((e) => fail(`email filters: ${e.message}`));
+      await require('../ops/calendar').importAll(ctx.store, user, meta.calendars).catch((e) => fail(`calendars: ${e.message}`));
     }
     ctx.store.run('UPDATE accounts SET disk_used = ? WHERE username = ?', await linux.diskUsage(user), user);
     return { username: user, domain: meta.account.domain, problems };

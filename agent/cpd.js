@@ -63,6 +63,7 @@ async function dispatch(msg, stream = null) {
   if (!def) throw httpError(404, `Unknown operation ${msg.op}`);
   if (!!def.stream !== !!stream) throw httpError(400, `${msg.op} ${def.stream ? 'needs' : 'cannot use'} a stream connection`);
   if (stream && msg.stream !== def.stream) throw httpError(400, `${msg.op} is a${def.stream === 'in' ? 'n upload' : ' download'} operation`);
+  if (def.internal && msg.actor) throw httpError(404, `Unknown operation ${msg.op}`); // for cp-web itself, never for a logged-in user
   authorize(def, msg.actor);
   const args = validate(def.schema, msg.args || {}, '');
   const actor = msg.actor || null;

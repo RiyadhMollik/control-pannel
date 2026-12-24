@@ -18,7 +18,7 @@
     ['backup', 'Backup', 'files', 'archive', 2, 'download restore'],
     ['backup_wizard', 'Backup Wizard', 'files', 'wand', 2, 'backup restore'],
     ['git', 'Git™ Version Control', 'files', 'git', 2, 'repository clone deploy'],
-    ['web_disk', 'Web Disk', 'files', 'plug', 7, 'webdav mount drive'],
+    ['web_disk', 'Web Disk', 'files', 'plug', 7, 'webdav mount drive', true],
     ['file_restoration', 'File and Directory Restoration', 'files', 'archive', 7, 'restore backup single file'],
 
     ['phpmyadmin', 'phpMyAdmin', 'databases', 'db-admin', 2, 'sql tables'],
@@ -47,6 +47,7 @@
     ['spam_filters', 'Spam Filters', 'email', 'spam', 4, 'spamassassin'],
     ['email_disk_usage', 'Email Disk Usage', 'email', 'mail-disk', 4, 'mailbox size'],
     ['webmail', 'Webmail', 'email', 'webmail', 4, 'roundcube read'],
+    ['calendars_contacts', 'Calendars and Contacts', 'email', 'users', 7, 'caldav carddav address book phone', true],
     ['mailing_lists', 'Mailing Lists', 'email', 'users', 7, 'list subscribers'],
     ['email_encryption', 'Encryption', 'email', 'lock', 7, 'gpg pgp keys'],
     ['boxtrapper', 'BoxTrapper', 'email', 'shield-mail', 7, 'challenge verify spam'],
@@ -88,6 +89,7 @@
     ['password_security', 'Password & Security', 'preferences', 'password', 1, 'change password'],
     ['contact_info', 'Contact Information', 'preferences', 'contact', 1, 'email notifications'],
     ['change_style', 'Change Style', 'preferences', 'style', 1, 'theme dark light'],
+    ['change_language', 'Change Language', 'preferences', 'globe', 7, 'language translation locale', true],
     ['user_manager', 'User Manager', 'preferences', 'users', 6, 'sub accounts'],
   ];
 
@@ -102,6 +104,7 @@
       ['root_password', 'Change Root Password', 7, 'panel admin password', true],
       ['server_cron', 'Configure Cron Jobs', 7, 'panel maintenance schedule', true],
       ['quota_setup', 'Initial Quota Setup', 7, 'filesystem quota', true],
+      ['panel_upgrade', 'Upgrade to Latest Version', 7, 'update panel new version', true],
       ['update_preferences', 'Update Preferences', 7, 'automatic updates', true],
     ]],
     ['Networking Setup', [
@@ -148,7 +151,7 @@
       ['quota_modification', 'Quota Modification', 1, 'disk limit', false],
       ['suspend_account', 'Manage Account Suspension', 1, 'suspend unsuspend', false],
       ['terminate_account', 'Terminate an Account', 1, 'delete remove', false],
-      ['change_site_ip', 'Change Site’s IP Address', 7, 'ip', true],
+      ['change_site_ip', 'Change Site’s IP Address', 7, 'ip', false],
       ['email_all_users', 'Email All Users', 7, 'announcement message', true],
       ['force_password_change', 'Force Password Change', 7, 'expire password', false],
       ['limit_bandwidth', 'Limit Bandwidth Usage', 7, 'bandwidth quota', false],
@@ -175,6 +178,8 @@
       ['add_reseller', 'Add Reseller', 1, 'reseller create', true],
       ['change_owner', 'Change Ownership of an Account', 7, 'reseller owner', true],
       ['reseller_privileges', 'Edit Reseller Nameservers and Privileges', 7, 'acl limits', true],
+      ['reseller_ips', 'Manage Reseller’s IP Addresses', 7, 'shared ip delegation', true],
+      ['reseller_reset', 'Reset Resellers', 7, 'reseller default', true],
       ['email_resellers', 'Email All Resellers', 7, 'announcement', true],
       ['reseller_accounts', 'Show Reseller Accounts', 7, 'list', true],
       ['reseller_usage', 'View Reseller Usage and Manage Account Status', 7, 'usage suspend', false],
@@ -213,6 +218,7 @@
       ['ip_list', 'Show or Delete Current IP Addresses', 7, 'ipv4 ipv6', true],
       ['ip_add', 'Add a New IP Address', 7, 'range', true],
       ['ip_usage', 'Show IP Address Usage', 7, 'which site', true],
+      ['ipv6_sites', 'Assign IPv6 Address', 7, 'ipv6 ranges aaaa', true],
       ['ip_reserved', 'Show/Edit Reserved IPs', 7, 'reserve', true],
     ]],
     ['Email', [
@@ -275,6 +281,7 @@
     ]],
     ['Themes', [
       ['customization', 'Customization', 7, 'login page logo news', true],
+      ['languages', 'Languages', 7, 'locale translation language', true],
       ['panel_news', 'Modify Panel News', 7, 'announcement', true],
       ['panel_changelog', 'Change Log', 7, 'version', true],
     ]],

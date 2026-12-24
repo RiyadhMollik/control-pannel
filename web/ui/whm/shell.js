@@ -92,6 +92,7 @@
         byId.root_password && CP.views.root_password && { label: 'Change Password', icon: 'password', href: '#/root_password' },
         byId.two_factor_whm && CP.views.two_factor_whm && { label: 'Two-Factor Authentication', icon: 'key-2fa', href: '#/two_factor_whm' },
         byId.audit_log && { label: 'Audit Log', icon: 'history', href: '#/audit_log' },
+        { label: 'Change Language', icon: 'globe', onClick: CP.lang.choose },
         { label: 'Log Out', icon: 'logout', onClick: CP.logout },
       ].filter(Boolean),
     });

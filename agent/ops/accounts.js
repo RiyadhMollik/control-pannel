@@ -29,7 +29,7 @@ function publicAccount(store, a) {
     username: a.username, domain: a.domain, email: a.email, package: a.package, owner: a.owner, ip: a.ip,
     php: a.php_version, suspended: !!a.suspended, suspendReason: a.suspend_reason, theme: a.theme,
     diskUsed: a.disk_used, bwUsed: a.bw_used, limits, overrides: JSON.parse(a.overrides || '{}'),
-    shell: !!a.shell, created: a.created, lastLogin: a.last_login, lastIp: a.last_ip, twoFactor: !!a.totp_secret,
+    shell: !!a.shell, jailed: a.shell === 2, created: a.created, lastLogin: a.last_login, lastIp: a.last_ip, twoFactor: !!a.totp_secret,
     home: linux.homeOf(a.username),
   };
 }
@@ -126,7 +126,7 @@ const ops = {
       const undo = [];
       const log = [];
       try {
-        await linux.createUser(username, { shell: pkg.limits.shell });
+        await linux.createUser(username); await linux.setShell(username, linux.shellMode(pkg.limits));
         undo.push(() => linux.removeUser(username));
         log.push('Created system user and home directory');
         await linux.setPassword(username, password);
@@ -135,11 +135,11 @@ const ops = {
 
         const php = defaultPhp(store);
         const home = linux.homeOf(username);
-        const ip = store.setting('shared_ip', primaryIp());
+        const ip = require('./ipaccess').sharedFor(store, owner);
         store.tx(() => {
           store.run(`INSERT INTO accounts (username, domain, password_hash, email, package, owner, uid, ip, php_version, shell, created)
             VALUES (?,?,?,?,?,?,?,?,?,?,?)`, username, domain, hashPassword(password), email, pkg.name, owner,
-          linux.ids(username).uid, ip, php, pkg.limits.shell ? 1 : 0, Date.now());
+          linux.ids(username).uid, ip, php, linux.shellMode(pkg.limits), Date.now());
           store.run("INSERT INTO domains (domain, account, type, docroot, php_version, created) VALUES (?,?,'main',?,?,?)", domain, username, `${home}/public_html`, php, Date.now());
         });
         undo.push(() => store.run('DELETE FROM accounts WHERE username = ?', username));
@@ -190,8 +190,8 @@ const ops = {
         const pkg = getPackage(store, args.package);
         if (!pkg) throw httpError(400, 'No such package');
         if (actor.role !== 'root' && pkg.owner !== 'root' && pkg.owner !== actor.name) throw httpError(403, 'You cannot use that package');
-        require('./resellers').withinTotals(store, actor, () => store.run('UPDATE accounts SET package = ?, shell = ? WHERE username = ?', pkg.name, pkg.limits.shell ? 1 : 0, a.username), () => store.run('UPDATE accounts SET package = ?, shell = ? WHERE username = ?', a.package, a.shell, a.username));
-        await linux.setShell(a.username, pkg.limits.shell);
+        require('./resellers').withinTotals(store, actor, () => store.run('UPDATE accounts SET package = ?, shell = ? WHERE username = ?', pkg.name, linux.shellMode(pkg.limits), a.username), () => store.run('UPDATE accounts SET package = ?, shell = ? WHERE username = ?', a.package, a.shell, a.username));
+        await linux.setShell(a.username, linux.shellMode(pkg.limits));
         const o = JSON.parse(a.overrides || '{}');
         await quota.set(a.username, (o.disk_mb !== undefined ? o.disk_mb : pkg.limits.disk_mb) || 0);
         changes.push(`package ${a.package} → ${pkg.name}`);

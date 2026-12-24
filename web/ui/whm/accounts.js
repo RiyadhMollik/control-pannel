@@ -64,7 +64,7 @@
       <div><form class="pf"><h3>Package</h3><div class="input-group"><select name="package" aria-label="Package">${options(pkgs.map((p) => p.name), a.package)}</select><button class="btn" type="submit">Change</button></div></form>
         <form class="sf"><h3>${a.suspended ? 'Suspended' : 'Suspension'}</h3>${a.suspended ? `<p class="small">Reason: ${esc(a.suspendReason || '(none given)')}</p><button class="btn sm ok" type="submit">Unsuspend</button>`
     : '<label class="f"><span>Reason</span><input type="text" name="reason" maxlength="200"></label><button class="btn sm danger" type="submit">Suspend</button>'}</form></div>
-      <div><h3>Details</h3><dl class="kv small"><dt>Contact email</dt><dd>${esc(a.email || 'none')}</dd><dt>Home</dt><dd>${esc(a.home)}</dd><dt>PHP</dt><dd>${esc(a.php || '—')}</dd><dt>Shell</dt><dd>${a.shell ? 'on' : 'off'}</dd>
+      <div><h3>Details</h3><dl class="kv small"><dt>Contact email</dt><dd>${esc(a.email || 'none')}</dd><dt>Home</dt><dd>${esc(a.home)}</dd><dt>PHP</dt><dd>${esc(a.php || '—')}</dd><dt>Shell</dt><dd>${a.shell ? (a.jailed ? 'jailed' : 'normal') : 'off'}</dd>
         <dt>Last login</dt><dd>${esc(a.lastLogin ? CP.date(a.lastLogin) : 'never')}</dd></dl>
         <div class="btn-row"><a class="btn sm" href="#/modify_account?user=${esc(a.username)}">Modify Account</a><a class="btn sm" href="#/terminate_account?user=${esc(a.username)}">Terminate…</a></div></div></div>`);
     $('.pw', el).append(CP.passwordField('password', 'New Password'));

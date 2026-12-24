@@ -115,6 +115,17 @@
     srv.submit(f, (x) => rpc('ip.add', { addresses: x.addresses, iface: x.iface, reserve: x.reserve, ...(x.prefix && { prefix: Number(x.prefix) }) }), (r) => { CP.toast(`Added ${r.added.join(', ')}`); CP.go('ip_list'); });
     root.append(f, html('<p class="small muted">The panel puts added addresses back after a restart. The network configuration files of the system are not changed.</p>'));
   };
+  CP.views.ipv6_sites = async (root) => {
+    const d = await rpc('ipv6.list');
+    root.append(html('<p class="lead">Websites keep their IPv4 address. With an IPv6 address too, the server adds a matching AAAA record to every DNS name that points to the account.</p>'));
+    if (!d.addresses.length) { root.append(html('<div class="alert warn">This server has no public IPv6 address yet. <a href="#/ip_add">Add the one your provider gave you</a>, with prefix length 64 if you have a whole network.</div>')); if (!d.accounts.some((a) => a.ip)) return; }
+    const f = html('<form></form>'); const t = CP.table({ search: true, empty: 'There are no accounts yet.', rows: d.accounts, columns: [{ key: 'c', label: '', sort: false, render: (a) => `<input type="checkbox" data-user="${esc(a.username)}" aria-label="${esc(a.domain)}">` },
+      { key: 'domain', label: 'Domain' }, { key: 'username', label: 'User' }, { key: 'ip4', label: 'IPv4', cls: 'mono' }, { key: 'ip', label: 'IPv6', cls: 'mono', render: (a) => esc(a.ip || '—') }] });
+    const p = srv.panel('Accounts', ''); $('.pb', p).append(t); f.append(p, srv.panel('Address', `<label class="f"><span>What to do</span><select name="mode">${d.addresses.length ? '<option value="shared">Use one address for all chosen accounts</option><option value="own">Give each account an address of its own</option>' : ''}<option value="none">Remove the IPv6 address</option></select></label>
+      ${d.addresses.length ? `<label class="f"><span>Address, or the network to take new ones from</span><select name="ip" class="mono">${d.addresses.map((a) => `<option value="${esc(a.ip)}">${esc(a.ip)}/${a.prefix}</option>`).join('')}</select></label>` : ''}<div class="btn-row"><button class="btn primary" type="submit">Apply</button></div>`));
+    srv.submit(f, (x) => { const usernames = $$('[data-user]:checked', f).map((c) => c.dataset.user); if (!usernames.length) throw new Error('Choose at least one account'); return rpc('ipv6.assign', { usernames, mode: x.mode, ...(x.mode !== 'none' && { ip: x.ip }) }); }, (r) => { CP.toast(`${r.done} account(s) changed`); if (r.notes.length) CP.fail(new Error(r.notes.join('; '))); CP.route(); });
+    root.append(f);
+  };
   CP.views.ip_usage = async (root) => {
     const d = await rpc('ip.list');
     root.append(srv.tablePanel('Usage', { search: true, searchKeys: ['ip', 'names'], rows: d.addresses.map((a) => ({ ...a, names: a.sites.map((s) => s.domain).join(' ') })), columns: [
@@ -134,8 +145,7 @@
     ] }));
   };
   CP.views.change_site_ip = async (root, params) => {
-    const [d, accts] = await Promise.all([rpc('ip.list'), rpc('accounts.list')]);
-    const free = d.addresses.filter((a) => a.family === 4 && !a.reserved && !a.missing);
+    const { addresses, accounts: accts } = await rpc('ip.choices'); const free = addresses.map((ip) => ({ ip }));
     if (!accts.length) { root.append(html('<div class="alert info">There are no accounts yet.</div>')); return; }
     const f = html('<form></form>');
     f.append(srv.panel('Move an account to another address', `<div class="grid2"><label class="f"><span>Account</span><select name="username">${accts.map((a) => `<option value="${esc(a.username)}" ${a.username === params.user ? 'selected' : ''}>${esc(a.domain)} (${esc(a.username)})</option>`).join('')}</select><span class="f-help cur"></span></label>
@@ -143,6 +153,6 @@
     const sel = $('[name=username]', f); const cur = () => { $('.cur', f).textContent = `Current address: ${accts.find((a) => a.username === sel.value).ip || 'shared address'}`; }; sel.onchange = cur; cur();
     srv.submit(f, (x) => rpc('ip.changeSite', x), (r) => { CP.toast(`Moved from ${r.from} to ${r.to}, ${r.records} DNS records changed`); CP.route(); });
     root.append(f);
-    if (free.length < 2) root.append(html('<div class="alert info">The server has only one usable address. Add another one first with <a href="#/ip_add">Add a New IP Address</a>.</div>'));
+    if (free.length < 2) root.append(html('<div class="alert info">There is only one address to choose from. An administrator can add more with Add a New IP Address.</div>'));
   };
 }());

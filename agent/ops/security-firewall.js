@@ -16,7 +16,7 @@ const UNIT = 'cp-fw-rollback';
 const WAIT = Number(process.env.CP_FW_WAIT || 90); // seconds to confirm before the old rules come back
 const PANEL_PORTS = [2083, 2087, 2096];
 const SERVICES = {
-  all: { label: 'All services' }, ssh: { label: 'SSH and SFTP' }, admin: { label: 'Admin panel', tcp: '2087' }, panel: { label: 'Hosting panel', tcp: '2083' }, webmail: { label: 'Webmail', tcp: '2096' },
+  all: { label: 'All services' }, ssh: { label: 'SSH and SFTP' }, admin: { label: 'Admin panel', tcp: '2087' }, panel: { label: 'Hosting panel', tcp: '2083' }, webmail: { label: 'Webmail', tcp: '2096' }, webdisk: { label: 'Web Disk', tcp: '2078' }, calendar: { label: 'Calendars and contacts', tcp: '2080' },
   web: { label: 'Websites (HTTP, HTTPS)', tcp: '80, 443', udp: '443' }, ftp: { label: 'FTP', tcp: '21, 30000-30100' }, mail: { label: 'Mail delivery and sending', tcp: '25, 465, 587' },
   imap: { label: 'Reading mail (IMAP, POP3)', tcp: '110, 143, 993, 995' }, dns: { label: 'DNS', tcp: '53', udp: '53' }, mysql: { label: 'MySQL', tcp: '3306' }, custom: { label: 'Custom TCP and UDP port' },
 };
