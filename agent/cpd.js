@@ -14,7 +14,7 @@ const { Store } = require('../shared/store');
 const { validate, ValidationError } = require('../shared/validate');
 const paths = require('./paths');
 
-const OPS = {};
+const OPS = Object.create(null); // no inherited names such as "constructor"
 const GUARDS = []; // modules may export `guard(def, actor, args, { store, op, httpError })`: a rule that can refuse any call (demo mode, reseller privileges)
 const SCHEMAS = []; // each ops module may export `schema`: idempotent DDL (CREATE ... IF NOT EXISTS) for its own tables
 for (const f of fs.readdirSync(path.join(__dirname, 'ops')).filter((x) => x.endsWith('.js')).sort()) {
@@ -40,6 +40,7 @@ function httpError(status, message) { const e = new Error(message); e.status = s
 function authorize(def, actor) {
   const role = def.role;
   if (role === 'public') return;
+  if (!['root', 'admin', 'account', 'any'].includes(role)) throw httpError(403, 'Not allowed');
   if (!actor || typeof actor !== 'object') throw httpError(401, 'Not authenticated');
   const isAdmin = actor.kind === 'admin' && (actor.role === 'root' || actor.role === 'reseller');
   if (role === 'root' && !(actor.kind === 'admin' && actor.role === 'root')) throw httpError(403, 'Root access required');
@@ -48,13 +49,14 @@ function authorize(def, actor) {
   if (role === 'any' && !isAdmin && actor.kind !== 'account') throw httpError(403, 'Not allowed');
 }
 
-function redact(args) {
-  const out = {};
-  for (const [k, v] of Object.entries(args || {})) {
-    out[k] = /pass|secret|token|key|content|data|pem|^current$/i.test(k) ? '…' : (typeof v === 'string' && v.length > 200 ? `${v.slice(0, 200)}…` : v);
-  }
-  return JSON.stringify(out);
+function redactValue(v, depth = 0) {
+  if (typeof v === 'string') return (v.length > 200 ? `${v.slice(0, 200)}…` : v).replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s\/@]+@/gi, '$1…@'); // https://user:password@host
+  if (!v || typeof v !== 'object') return v;
+  if (depth > 5) return '…';
+  if (Array.isArray(v)) return v.map((x) => redactValue(x, depth + 1));
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, /pass|secret|token|key|content|data|pem|^current$|^otp$/i.test(k) ? '…' : redactValue(x, depth + 1)]));
 }
+const redact = (args) => JSON.stringify(redactValue(args || {}));
 
 async function dispatch(msg, stream = null) {
   const def = OPS[msg.op];
@@ -93,6 +95,7 @@ function serve() {
   fs.mkdirSync(path.dirname(paths.socket), { recursive: true, mode: 0o750 });
   try { fs.unlinkSync(paths.socket); } catch { /* not there */ }
   openStore();
+  process.on('unhandledRejection', (e) => console.error('[cpd] unhandled:', (e && e.stack) || e));
   const server = net.createServer({ allowHalfOpen: true }, (sock) => {
     // Normal connections: newline-delimited JSON requests/responses.
     // Stream connections: the first JSON line has "stream": true; after it the connection carries raw

@@ -290,6 +290,7 @@ fi
 say "Installing services"
 cat > /etc/systemd/system/cpd.service <<EOF
 [Unit]
+StartLimitIntervalSec=0
 Description=Control panel agent (privileged)
 After=network.target mysql.service
 Wants=mysql.service
@@ -309,6 +310,7 @@ WantedBy=multi-user.target
 EOF
 cat > /etc/systemd/system/cp-web.service <<EOF
 [Unit]
+StartLimitIntervalSec=0
 Description=Control panel web interface (admin :2087, hosting :2083)
 After=network.target cpd.service
 Wants=cpd.service

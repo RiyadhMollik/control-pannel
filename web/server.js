@@ -38,19 +38,32 @@ loadRules(); setInterval(loadRules, 30000).unref();
 
 function cookies(req) {
   const out = {};
-  for (const part of (req.headers.cookie || '').split(';')) { const i = part.indexOf('='); if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim()); }
+  for (const part of (req.headers.cookie || '').split(';')) { const i = part.indexOf('='); if (i > 0) out[part.slice(0, i).trim()] = part.slice(i + 1).trim(); }
   return out;
 }
 function setCookie(res, panel, value, maxAge) {
   const p = PANELS[panel];
   res.setHeader('Set-Cookie', `${p.cookie}=${value}; Path=/; HttpOnly; SameSite=Strict${DEV ? '' : '; Secure'}${maxAge !== undefined ? `; Max-Age=${maxAge}` : ''}`);
 }
-function newSession(res, panel, actor) {
+// `mark` changes whenever the login's password does, so a session made with an older password ends.
+function newSession(res, panel, actor, mark = null) {
   const token = crypto.randomBytes(32).toString('hex');
-  const s = { panel, actor, csrf: crypto.randomBytes(24).toString('hex'), lastSeen: Date.now(), checked: Date.now(), ip: clientIp(res.req) };
+  const s = { panel, actor, mark, csrf: crypto.randomBytes(24).toString('hex'), lastSeen: Date.now(), checked: Date.now(), ip: clientIp(res.req) };
   sessions.set(token, s);
   setCookie(res, panel, token);
   return s;
+}
+async function recheck(s, mark) {
+  const { mark: now, ...actor } = await call('auth.check', mark ? { mark } : {}, s.actor);
+  s.actor = { ...s.actor, ...actor }; s.mark = now || null; s.checked = Date.now();
+}
+// After one of these, every open session asks the agent again at its next request instead of within RECHECK.
+const REVOKES = /password|suspend|terminate|delete|reset|setOwner|setPrivileges/i;
+async function afterCall(op, s) {
+  if (!REVOKES.test(op)) return;
+  for (const x of sessions.values()) x.checked = 0;
+  // Whoever changes their own password stays logged in here; their other sessions end.
+  if (s && op === 'auth.changePassword') await recheck(s, null);
 }
 async function getSession(req, panel, { restrictedOk = false } = {}) {
   const token = cookies(req)[PANELS[panel].cookie];
@@ -60,7 +73,7 @@ async function getSession(req, panel, { restrictedOk = false } = {}) {
   if (Date.now() - s.lastSeen > IDLE) { sessions.delete(token); return null; }
   s.lastSeen = Date.now();
   if (Date.now() - s.checked > RECHECK) {
-    try { s.actor = { ...s.actor, ...await call('auth.check', {}, s.actor) }; s.checked = Date.now(); } catch (e) {
+    try { await recheck(s, s.mark); } catch (e) {
       if (e.status === 401 || e.status === 403) { sessions.delete(token); return null; }
       throw e;
     }
@@ -76,6 +89,8 @@ function dropSession(req, res, panel) {
 }
 
 // ---------- helpers ----------
+const originHost = (o) => { try { return new URL(o).host; } catch { return null; } }; // "null" (a sandboxed page) is no host
+const parseUrl = (req) => { try { return new URL(req.url, 'http://x'); } catch { return null; } };
 function clientIp(req) { return req.socket.remoteAddress ? req.socket.remoteAddress.replace(/^::ffff:/, '') : ''; }
 function send(res, status, body, headers = {}) {
   const data = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body);
@@ -114,7 +129,8 @@ function handler(panel) {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'same-origin');
     res.setHeader('X-Frame-Options', 'DENY');
-    const url = new URL(req.url, 'http://x');
+    const url = parseUrl(req);
+    if (!url) return send(res, 400, 'Bad request');
     const p = url.pathname;
     try {
       if (p.startsWith('/3rdparty/phpMyAdmin/') || p === '/3rdparty/phpMyAdmin') return await pmaProxy(panel, req, res, p);
@@ -129,7 +145,7 @@ function handler(panel) {
       if (!f || /\.html$/.test(f)) return send(res, 404, 'Not found');
       return serveFile(res, f);
     } catch (e) {
-      const status = e.status || 500;
+      const status = e.status || (e instanceof URIError ? 400 : 500);
       if (status >= 500) console.error(`[cp-web] ${req.method} ${p}:`, e.message);
       if (!res.headersSent) send(res, status, { error: e.message, field: e.field });
       return undefined;
@@ -148,14 +164,14 @@ async function api(panel, req, res, p, url) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     // Same-origin requests only (the session cookie is SameSite=Strict as well).
     const origin = req.headers.origin;
-    if (origin && new URL(origin).host !== req.headers.host) return send(res, 403, { error: 'Cross-origin request refused' });
+    if (origin && originHost(origin) !== req.headers.host) return send(res, 403, { error: 'Cross-origin request refused' });
   }
   if (p === '/api/login' && req.method === 'POST') {
     const b = await readJson(req, 16 * 1024);
     const r = await call('auth.login', { panel, username: String(b.username || ''), password: String(b.password || ''), otp: b.otp ? String(b.otp) : undefined, ip: clientIp(req) });
     if (r.needOtp) return send(res, 200, { needOtp: true });
     dropSession(req, res, panel);
-    const s = newSession(res, panel, { ...r.actor, panel });
+    const s = newSession(res, panel, { ...r.actor, panel }, r.mark);
     return send(res, 200, { actor: s.actor, csrf: s.csrf, lastLogin: r.lastLogin, lastIp: r.lastIp });
   }
   if (/^Bearer /i.test(req.headers.authorization || '')) return tokenCall(panel, req, res, p);
@@ -175,6 +191,7 @@ async function api(panel, req, res, p, url) {
     if (BLOCKED.has(op)) return send(res, 404, { error: 'Unknown operation' });
     const args = await readJson(req);
     const result = await call(op, args, { ...s.actor, panel, ip: clientIp(req) });
+    await afterCall(op, s);
     if (MUST_OPS.has(op)) s.checked = 0; // re-read what the login still has to do
     return send(res, 200, result === undefined ? { ok: true } : result);
   }
@@ -204,6 +221,7 @@ async function tokenCall(panel, req, res, p) {
   if (!w || now - w.start >= 60000) { w = { start: now, n: 0 }; tokenCalls.set(id, w); }
   if (++w.n > TOKEN_RATE) return send(res, 429, { error: 'Too many calls with this API token. Slow down.' }, { 'Retry-After': String(Math.ceil((w.start + 60000 - now) / 1000)) });
   const result = await call(m[1], await readJson(req), { ...actor, ip });
+  await afterCall(m[1], null);
   return send(res, 200, result === undefined ? { ok: true } : result);
 }
 
@@ -253,7 +271,7 @@ async function pmaProxy(panel, req, res, p) {
   if (p === '/3rdparty/phpMyAdmin') { res.writeHead(302, { Location: '/3rdparty/phpMyAdmin/' }); return res.end(); }
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     const origin = req.headers.origin;
-    if (origin && new URL(origin).host !== req.headers.host) return send(res, 403, 'Cross-origin request refused');
+    if (origin && originHost(origin) !== req.headers.host) return send(res, 403, 'Cross-origin request refused');
   }
   if (!s.pma || s.pma.expires - Date.now() < 10 * 60 * 1000) {
     s.pma = await call('mysql.pmaSession', {}, { ...s.actor, panel, ip: clientIp(req) });
@@ -310,7 +328,7 @@ function forward(upstream, req, res, extra, unavailable) {
 function sameOrigin(req) {
   if (req.method === 'GET' || req.method === 'HEAD') return true;
   const origin = req.headers.origin;
-  return !origin || new URL(origin).host === req.headers.host;
+  return !origin || originHost(origin) === req.headers.host;
 }
 // Hosting panel "Check Email": a short-lived Dovecot sign-in for one mailbox of this account.
 async function webmailOpen(req, res, url) {
@@ -340,10 +358,16 @@ function webmailHandler() {
   return async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'same-origin');
-    const p = new URL(req.url, 'http://x').pathname;
-    if (!p.startsWith('/3rdparty/roundcube/')) { res.writeHead(302, { Location: '/3rdparty/roundcube/' }); return res.end(); }
-    if (!sameOrigin(req)) return send(res, 403, 'Cross-origin request refused');
-    return forward(RC, req, res, {}, 'Webmail is not available on this server.');
+    const url = parseUrl(req);
+    if (!url) return send(res, 400, 'Bad request');
+    if (!url.pathname.startsWith('/3rdparty/roundcube/')) { res.writeHead(302, { Location: '/3rdparty/roundcube/' }); return res.end(); }
+    try {
+      if (!sameOrigin(req)) return send(res, 403, 'Cross-origin request refused');
+      return await forward(RC, req, res, {}, 'Webmail is not available on this server.');
+    } catch (e) {
+      console.error('[cp-web] webmail:', e.message);
+      return res.headersSent ? res.destroy() : send(res, 500, 'Webmail failed');
+    }
   };
 }
 
@@ -410,5 +434,9 @@ function start() {
   w.listen(wport, BIND, () => console.log(`[cp-web] Webmail on ${DEV ? 'http' : 'https'}://${BIND}:${wport}`));
 }
 
-if (require.main === module) start();
+if (require.main === module) {
+  // One request's unexpected error must not end the service, and with it everyone's session.
+  process.on('unhandledRejection', (e) => console.error('[cp-web] unhandled:', (e && e.stack) || e));
+  start();
+}
 module.exports = { start };

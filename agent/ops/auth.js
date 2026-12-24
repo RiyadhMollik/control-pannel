@@ -89,6 +89,8 @@ function mustDo(store, kind, row) {
   return must.length ? must : undefined;
 }
 
+// Changes with the password; the web service keeps it with each session (see auth.check).
+const markOf = (row) => crypto.createHash('sha256').update(`session:${row.password_hash}`).digest('hex');
 function adminActor(a) { return { kind: 'admin', name: a.username, role: a.role }; }
 function accountActor(a) { return { kind: 'account', name: a.username, role: 'account', domain: a.domain }; }
 
@@ -143,7 +145,7 @@ const ops = {
       void audit;
       store.run('INSERT INTO audit (time, actor, panel, ip, op, target, ok) VALUES (?,?,?,?,?,?,1)', Date.now(), `${actor.kind}:${username}`, panel, ip || null, 'auth.login', username);
       const must = mustDo(store, actor.kind, row);
-      return { actor: must ? { ...actor, must } : actor, ...prev };
+      return { actor: must ? { ...actor, must } : actor, mark: markOf(row), ...prev };
     },
   },
 
@@ -180,17 +182,23 @@ const ops = {
   // Re-check a session's actor still exists and is allowed (called on every web request, cached briefly).
   'auth.check': {
     role: 'any', read: true,
-    schema: v.obj({}),
-    handler(_, { store, actor, httpError }) {
+    schema: v.obj({ mark: v.optional(v.str({ re: /^[a-f0-9]{64}$/ })) }),
+    handler({ mark }, { store, actor, httpError }) {
+      const same = (row) => { if (mark && mark !== markOf(row)) throw httpError(401, 'The password was changed. Please log in again.'); return markOf(row); };
       if (actor.kind === 'admin') {
         const a = store.get('SELECT username, role, password_hash, totp_secret FROM admins WHERE username = ?', actor.name);
         if (!a) throw httpError(401, 'Account removed');
-        return { ...adminActor(a), must: mustDo(store, 'admin', a) || null };
+        return { ...adminActor(a), mark: same(a), must: mustDo(store, 'admin', a) || null };
       }
-      const a = store.get('SELECT username, domain, suspended, password_hash, totp_secret FROM accounts WHERE username = ?', actor.name);
+      const a = store.get('SELECT username, domain, owner, suspended, password_hash, totp_secret FROM accounts WHERE username = ?', actor.name);
       if (!a) throw httpError(401, 'Account removed');
       if (a.suspended && !actor.via) throw httpError(403, 'Account suspended');
-      return { ...accountActor(a), via: actor.via, must: (!actor.via && mustDo(store, 'account', a)) || null };
+      if (actor.via) { // opened from the admin panel: ends when that admin may no longer open it
+        const by = store.get('SELECT username, role FROM admins WHERE username = ?', actor.via);
+        if (!by || (by.role !== 'root' && a.owner !== by.username)) throw httpError(401, 'This login is no longer allowed');
+        require('./resellers').guard({ role: 'admin' }, { ...adminActor(by) }, {}, { store, op: 'auth.sso.create', httpError });
+      }
+      return { ...accountActor(a), via: actor.via, mark: actor.via ? null : same(a), must: (!actor.via && mustDo(store, 'account', a)) || null };
     },
   },
 
