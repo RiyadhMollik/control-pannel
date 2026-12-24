@@ -167,14 +167,15 @@ const ops = {
               const name = dns.relName(zone, `${domain}.`);
               const others = ctx.store.all('SELECT * FROM dns_records WHERE zone = ?', zone);
               if (!others.some((r) => r.name === name)) {
-                ctx.store.run('INSERT INTO dns_records (zone, name, ttl, type, value) VALUES (?,?,?,?,?)', zone, name, dns.DEFAULT_TTL, 'A', ipOf(ctx));
+                ctx.store.run('INSERT INTO dns_records (zone, name, ttl, type, value) VALUES (?,?,?,?,?)', zone, name, dns.ttlFor(ctx.store), 'A', ipOf(ctx));
                 await dns.writeZone(ctx.store, zone);
               }
             }
-          } else if (!ctx.store.get('SELECT 1 FROM dns_zones WHERE zone = ?', domain)) await dns.createZone(ctx.store, domain, user, ipOf(ctx));
+          } else if (!ctx.store.get('SELECT 1 FROM dns_zones WHERE zone = ?', domain)) { await dns.createZone(ctx.store, domain, user, ipOf(ctx)); await require('./resellers').applyNameservers(ctx.store, domain, acct(ctx).owner); }
         } catch (e) { notes.push(`DNS was not updated: ${e.message}`); }
       }
       await writeRedirects(ctx).catch(() => {});
+      await require('./security').afterDomainChange(ctx).catch(() => {});
       if (mailLib.available()) await mailLib.rebuild(ctx.store).catch((e) => notes.push(`Email was not set up: ${e.message}`));
       return { ...view(ctx, mine(ctx, domain)), notes };
     },
@@ -201,6 +202,7 @@ const ops = {
         ctx.store.run('UPDATE domains SET docroot = ?, force_https = ? WHERE domain = ?', before.docroot, before.force, domain); await sync(ctx).catch(() => {}); throw e;
       }
       await writeRedirects(ctx).catch(() => {});
+      await require('./security').afterDomainChange(ctx).catch(() => {});
       return view(ctx, mine(ctx, domain));
     },
   },
@@ -216,6 +218,7 @@ const ops = {
       if (subs.length) throw ctx.httpError(409, `Remove its subdomains first: ${subs.map((s) => s.domain).join(', ')}`);
       const boxes = ctx.store.get('SELECT COUNT(*) n FROM email_accounts WHERE domain = ?', domain).n;
       if (boxes) throw ctx.httpError(409, `${domain} has ${boxes} email account(s). Delete them first (Email Accounts).`);
+      if (ctx.store.get('SELECT 1 FROM mail_lists WHERE domain = ?', domain)) throw ctx.httpError(409, `${domain} has mailing lists. Delete them first (Mailing Lists).`);
       ctx.store.run('DELETE FROM email_forwarders WHERE domain = ?', domain);
       ctx.store.run('DELETE FROM redirects WHERE account = ? AND domain = ?', ctx.actor.name, domain);
       ctx.store.run('DELETE FROM domains WHERE domain = ?', domain);
@@ -236,6 +239,7 @@ const ops = {
         } else if (ctx.store.get('SELECT 1 FROM dns_zones WHERE zone = ? AND account = ?', domain, ctx.actor.name)) await dns.deleteZone(ctx.store, domain).catch(() => {});
       }
       await writeRedirects(ctx).catch(() => {});
+      await require('./security').afterDomainChange(ctx).catch(() => {});
       if (mailLib.available()) { await mailLib.rebuild(ctx.store).catch(() => {}); mailLib.removeDomain(domain); }
     },
   },

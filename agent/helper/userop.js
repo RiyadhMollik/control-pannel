@@ -491,9 +491,9 @@ const OPS = {
     return undefined;
   },
   // Restore files from a home directory archive read from stdin (extracted as the account).
-  async homeRestore() {
+  async homeRestore({ plain = false } = {}) { // plain: the agent sends an already checked, uncompressed tar
     await new Promise((ok, bad) => {
-      const c = spawn('tar', ['-xzf', '-', '--no-same-owner', '--no-same-permissions', '--exclude=../*', '-C', HOME], { cwd: HOME });
+      const c = spawn('tar', [plain ? '-xf' : '-xzf', '-', '--no-same-owner', '--no-same-permissions', '--exclude=../*', '-C', HOME], { cwd: HOME });
       let err = ''; c.stderr.on('data', (d) => { err += d; });
       process.stdin.pipe(c.stdin);
       c.on('close', (code) => (code === 0 ? ok() : bad(Object.assign(new Error(`Restore failed: ${err.trim().split('\n').slice(-2).join(' ')}`), { status: 400 }))));

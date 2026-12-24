@@ -4,10 +4,10 @@ A self-hosted web hosting control panel for Ubuntu servers, written in plain Nod
 
 It has two parts:
 
-- **Devtosoft Admin** (port **2087**, the server admin panel, WHM-style): root and resellers create hosting accounts and packages and manage the server.
-- **Devtosoft Panel** (port **2083**, the hosting panel, cPanel-style): each hosting account manages its own files, databases, domains, SSL and email.
+- **DPanel Admin** (port **2087**, the server admin panel, WHM-style): root and resellers create hosting accounts and packages and manage the server.
+- **DPanel Hosting** (port **2083**, the hosting panel, cPanel-style): each hosting account manages its own files, databases, domains, SSL and email.
 
-Devtosoft is the default product name. Server owners can change the name and colours in the admin panel under Branding.
+DPanel is the default product name. Server owners can change the name and colours in the admin panel under Branding.
 
 Every hosting account is a real Linux user with its own home folder, PHP-FPM pool and MySQL user. A small root agent (`cpd`) does the privileged work through a fixed, schema-checked list of operations, and the web service never runs as root.
 
@@ -26,8 +26,13 @@ Every hosting account is a real Linux user with its own home folder, PHP-FPM poo
 | Domains & DNS | Addon / sub / alias domains, redirects, BIND zone editor, zone templates, nameservers |
 | SSL | Keys, CSRs, certificates, install, AutoSSL with certbot |
 | Email | Postfix, Dovecot, DKIM, SpamAssassin, Sieve filters, autoresponders, Roundcube webmail |
+| Metrics | Visitors, errors, raw logs, visitor statistics, bandwidth accounting and limits, resource usage |
+| Security | Two-factor login, API tokens, SSH keys, IP blocker, leech protection, ModSecurity, ClamAV, firewall, Security Advisor |
+| Software | PHP version and settings per domain, WordPress installer, Node.js and Python apps, cron, browser terminal |
+| Server | Tweak Settings, hostname, services, IP addresses, SQL administration, notifications, hooks, package and system updates |
+| Transfers | Restore from this panel's and cPanel archives, pull accounts over SSH, turn an addon domain into an account |
 
-Planned: metrics, SSH keys, IP blocker, two-factor login, API tokens, ModSecurity, ClamAV, firewall, MultiPHP, Node.js and Python apps, terminal and cron. See the roadmap in [docs/architecture.md](docs/architecture.md#status).
+Not available: Web Disk (WebDAV), BoxTrapper, email filtering by country, DNS clusters, visitor countries, jailed shell (accounts with shell access see a normal, unprivileged shell). See the status table in [docs/architecture.md](docs/architecture.md#status).
 
 ## Architecture
 
@@ -69,7 +74,7 @@ cd control-pannel
 sudo ./install.sh
 ```
 
-Then open Devtosoft Admin at `https://SERVER-IP:2087` and log in as `root` with the password you chose during install. Running `install.sh` again updates the panel and keeps your data. `sudo ./uninstall.sh [--purge]` removes it.
+Then open DPanel Admin at `https://SERVER-IP:2087` and log in as `root` with the password you chose during install. Running `install.sh` again updates the panel and keeps your data. `sudo ./uninstall.sh [--purge]` removes it.
 
 ## Develop locally
 

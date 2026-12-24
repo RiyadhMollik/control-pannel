@@ -12,6 +12,7 @@ const ZONES_DIR = path.join(BIND_DIR, 'zones');
 const ZONES_CONF = path.join(BIND_DIR, 'zones.conf');
 const TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'SRV', 'CAA', 'NS'];
 const DEFAULT_TTL = 14400;
+const ttlFor = (store) => store.setting('dns_default_ttl', DEFAULT_TTL); // set in Tweak Settings
 
 const httpError = (status, msg, field) => Object.assign(new Error(msg), { status, field });
 const HOST = /^(?=.{1,253}\.?$)(\*\.)?([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?\.)*[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?\.?$/;
@@ -160,7 +161,7 @@ async function createZone(store, zone, account, ip) {
     store.run('INSERT INTO dns_zones (zone, account, serial, created) VALUES (?,?,?,?)', zone, account || null, 0, Date.now());
     const added = [];
     for (const r of recs) {
-      const rec = { name: relName(zone, r.name), type: r.type, value: normalize(r.type, r.value), ttl: Number(r.ttl) || DEFAULT_TTL };
+      const rec = { name: relName(zone, r.name), type: r.type, value: normalize(r.type, r.value), ttl: Number(r.ttl) || ttlFor(store) };
       try { checkRecord(zone, rec, added); } catch { continue; }
       added.push(rec);
       store.run('INSERT INTO dns_records (zone, name, ttl, type, value) VALUES (?,?,?,?,?)', zone, rec.name, rec.ttl, rec.type, rec.value);
@@ -183,5 +184,5 @@ function zoneFor(store, name) {
   return null;
 }
 
-module.exports = { TYPES, DEFAULT_TTL, DEFAULT_TEMPLATE, available, relName, normalize, checkRecord, writeZone, writeZoneList, createZone, deleteZone,
+module.exports = { TYPES, DEFAULT_TTL, ttlFor, DEFAULT_TEMPLATE, available, relName, normalize, checkRecord, writeZone, writeZoneList, createZone, deleteZone,
   zoneFor, template, expand, render, ZONES_DIR, ZONES_CONF, ZONE };

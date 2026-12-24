@@ -7,7 +7,7 @@
   // ---------------------------------------------------------------- Mail Queue Manager
   CP.views.mail_queue = async (root) => {
     const selected = new Set();
-    const bar = html(`<form class="btn-row"><input type="search" name="q" placeholder="Sender, recipient or reason" style="max-width:280px">
+    const bar = html(`<form class="btn-row"><input type="search" name="q" placeholder="Sender, recipient or reason" data-w="m">
       <button class="btn primary">Search</button><span class="spacer"></span>
       <button type="button" class="btn" data-a="deliver">Deliver Selected</button><button type="button" class="btn" data-a="hold">Hold</button>
       <button type="button" class="btn" data-a="release">Release</button><button type="button" class="btn danger" data-a="delete">Delete Selected</button>
@@ -52,7 +52,7 @@
 
   // ---------------------------------------------------------------- Mail Delivery Reports
   CP.views.mail_delivery = async (root) => {
-    const bar = html(`<form class="btn-row"><input type="search" name="q" placeholder="Address, IP or text" style="max-width:260px">
+    const bar = html(`<form class="btn-row"><input type="search" name="q" placeholder="Address, IP or text" data-w="m">
       <select name="status"><option value="all">All results</option><option value="sent">Delivered</option><option value="deferred">Deferred</option><option value="bounced">Bounced</option><option value="rejected">Rejected</option></select>
       <button class="btn primary">Run Report</button></form>`);
     const t = CP.table({

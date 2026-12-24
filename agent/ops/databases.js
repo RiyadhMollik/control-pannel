@@ -62,6 +62,21 @@ async function cloneUserTo(user, host) {
   }
 }
 
+// Remote access hosts of an account (Remote MySQL, and Manage Database Access Hosts in the admin panel).
+async function addHost(store, account, host, comment) {
+  const users = [account, ...(await accountUsers(account)).map((u) => u.name)];
+  for (const u of users) {
+    if ((await mysql.sql(`SELECT 1 FROM mysql.user WHERE User = ${lit(u)} AND Host = 'localhost'`)).length) await cloneUserTo(u, host);
+  }
+  store.run('INSERT INTO remote_mysql (account, host, comment) VALUES (?,?,?)', account, host, comment);
+}
+async function removeHost(store, account, host) {
+  const users = [account, ...(await accountUsers(account)).map((u) => u.name)];
+  for (const u of users) await mysql.sql(`DROP USER IF EXISTS ${lit(u)}@${lit(host)}`);
+  store.run('DELETE FROM remote_mysql WHERE account = ? AND host = ?', account, host);
+}
+const pmaExpiry = (store) => Date.now() + store.setting('pma_session_minutes', 120) * 60000;
+
 const ops = {
   // ---------- Hosting panel: MySQL Databases ----------
   'mysql.overview': {
@@ -176,11 +191,7 @@ const ops = {
       await needMysql(ctx);
       if (host === 'localhost') throw ctx.httpError(400, 'localhost always has access');
       if (ctx.store.get('SELECT 1 FROM remote_mysql WHERE account = ? AND host = ?', ctx.actor.name, host)) throw ctx.httpError(409, 'That host is already in the list');
-      const users = [ctx.actor.name, ...(await accountUsers(ctx.actor.name)).map((u) => u.name)];
-      for (const u of users) {
-        if ((await mysql.sql(`SELECT 1 FROM mysql.user WHERE User = ${lit(u)} AND Host = 'localhost'`)).length) await cloneUserTo(u, host);
-      }
-      ctx.store.run('INSERT INTO remote_mysql (account, host, comment) VALUES (?,?,?)', ctx.actor.name, host, comment);
+      await addHost(ctx.store, ctx.actor.name, host, comment);
     },
   },
   'mysql.remoteRemove': {
@@ -190,9 +201,7 @@ const ops = {
     async handler({ host }, ctx) {
       await needMysql(ctx);
       if (!ctx.store.get('SELECT 1 FROM remote_mysql WHERE account = ? AND host = ?', ctx.actor.name, host)) throw ctx.httpError(404, 'No such host');
-      const users = [ctx.actor.name, ...(await accountUsers(ctx.actor.name)).map((u) => u.name)];
-      for (const u of users) await mysql.sql(`DROP USER IF EXISTS ${lit(u)}@${lit(host)}`);
-      ctx.store.run('DELETE FROM remote_mysql WHERE account = ? AND host = ?', ctx.actor.name, host);
+      await removeHost(ctx.store, ctx.actor.name, host);
     },
   },
 
@@ -213,9 +222,10 @@ const ops = {
       await mysql.sql(`CREATE USER ${lit(user)}@'localhost' IDENTIFIED BY ${lit(password)}`);
       if (isRoot) await mysql.sql(`GRANT ALL PRIVILEGES ON *.* TO ${lit(user)}@'localhost'`);
       else await mysql.sql(`GRANT ALL PRIVILEGES ON ${mysql.prefixPattern(ctx.actor.name)}.* TO ${lit(user)}@'localhost'`);
-      ctx.store.run('INSERT INTO pma_sessions (dbuser, account, expires) VALUES (?,?,?)', user, isRoot ? null : ctx.actor.name, Date.now() + 2 * 3600 * 1000);
+      const expires = pmaExpiry(ctx.store);
+      ctx.store.run('INSERT INTO pma_sessions (dbuser, account, expires) VALUES (?,?,?)', user, isRoot ? null : ctx.actor.name, expires);
       ctx.audit(user, `phpMyAdmin session for ${ctx.actor.name}`);
-      return { user, password, expires: Date.now() + 2 * 3600 * 1000 };
+      return { user, password, expires };
     },
   },
   'mysql.pmaEnd': {
@@ -276,6 +286,12 @@ async function endPmaSessions(store, account) {
 
 // Drop expired phpMyAdmin users (and any left behind by a restart).
 function start({ store }) {
+  // With the binary log on, MySQL only lets SUPER create triggers and functions, so customers could neither
+  // make nor restore them. Set once: a later choice by the administrator stays.
+  setTimeout(async () => {
+    if (store.setting('mysql_trust_creators') || !(await mysql.available())) return;
+    if (await mysql.sql('SET PERSIST log_bin_trust_function_creators = 1', { allowFail: true })) store.setSetting('mysql_trust_creators', true);
+  }, 3000).unref();
   const sweep = async () => {
     if (!(await mysql.available())) return;
     for (const s of store.all('SELECT dbuser FROM pma_sessions WHERE expires < ?', Date.now())) {
@@ -284,7 +300,7 @@ function start({ store }) {
     }
   };
   setTimeout(() => sweep().catch(() => {}), 10000).unref();
-  setInterval(() => sweep().catch(() => {}), 10 * 60 * 1000).unref();
+  require('../lib/jobs').register({ id: 'pma_cleanup', title: 'Remove expired phpMyAdmin logins', schedule: '*/10 * * * *', fn: () => sweep() });
 }
 
-module.exports = { ops, start, endPmaSessions, accountDbs, accountUsers, grantDb, PRIVS };
+module.exports = { ops, start, endPmaSessions, accountDbs, accountUsers, grantDb, PRIVS, hostRe, addHost, removeHost };

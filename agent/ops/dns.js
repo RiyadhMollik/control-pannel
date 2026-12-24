@@ -4,7 +4,7 @@ const v = require('../../shared/validate');
 const dns = require('../lib/dns');
 
 const zoneS = v.str({ re: v.RE.domain, lower: true });
-const recS = { name: v.str({ max: 253, lower: true }), ttl: v.optional(v.int({ min: 60, max: 604800 }), dns.DEFAULT_TTL), type: v.oneOf(dns.TYPES), value: v.str({ max: 4000, trim: false }) };
+const recS = { name: v.str({ max: 253, lower: true }), ttl: v.optional(v.int({ min: 60, max: 604800 })), type: v.oneOf(dns.TYPES), value: v.str({ max: 4000, trim: false }) };
 
 async function need(ctx) { if (!(await dns.available())) throw ctx.httpError(503, 'The DNS server (BIND) is not installed on this server'); }
 // Who may manage a zone: its account (hosting panel), root, or the reseller that owns the account (admin panel).
@@ -24,7 +24,7 @@ const isApexNs = (r) => r.name === '@' && r.type === 'NS';
 // Add or edit one record, validated, then rewrite the zone (rolled back if BIND rejects it).
 async function saveRecord(ctx, zone, rec, id) {
   const restricted = ctx.actor.kind === 'account';
-  const r = { id, name: dns.relName(zone, rec.name), ttl: rec.ttl, type: rec.type, value: dns.normalize(rec.type, rec.value) };
+  const r = { id, name: dns.relName(zone, rec.name), ttl: rec.ttl || dns.ttlFor(ctx.store), type: rec.type, value: dns.normalize(rec.type, rec.value) };
   if (restricted && isApexNs(r)) throw ctx.httpError(403, 'Only your host can change the nameservers of the zone');
   const all = records(ctx.store, zone);
   let old = null;
@@ -122,7 +122,7 @@ const ops = {
   },
   'dns.setTemplate': {
     role: 'root',
-    schema: v.obj({ records: v.arr(v.obj({ name: v.str({ max: 253, lower: true }), type: v.oneOf(dns.TYPES), value: v.str({ max: 4000 }), ttl: v.optional(v.int({ min: 60, max: 604800 }), dns.DEFAULT_TTL) }), { min: 1, max: 200 }) }),
+    schema: v.obj({ records: v.arr(v.obj({ name: v.str({ max: 253, lower: true }), type: v.oneOf(dns.TYPES), value: v.str({ max: 4000 }), ttl: v.optional(v.int({ min: 60, max: 604800 })) }), { min: 1, max: 200 }) }),
     handler({ records: recs }, { store, httpError }) {
       // Check every record with sample values, so a broken template never reaches a real zone.
       const sample = dns.expand(store, recs, { domain: 'example.com', ip: '192.0.2.1' });

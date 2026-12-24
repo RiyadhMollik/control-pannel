@@ -48,22 +48,22 @@
 
   CP.views.dns_templates = async (root) => {
     const d = await rpc('dns.template');
-    let rows = d.records.map((r) => ({ ttl: 14400, ...r }));
+    let rows = d.records.map((r) => ({ ttl: '', ...r }));
     root.append(html(`<p class="lead">New zones are created from this template. Placeholders: <span class="mono">%domain%</span>, <span class="mono">%ip%</span>,
       <span class="mono">%nameserver1%</span> … <span class="mono">%nameserver4%</span>. The SOA record is added automatically.</p>`));
     const f = html(`<form class="panel"><div class="ph">Zone Template</div><div class="pb"><table class="table"><thead><tr><th>Name</th><th>TTL</th><th>Type</th><th>Value</th><th></th></tr></thead><tbody></tbody></table>
       <div class="btn-row"><button type="button" class="btn add">${icon('plus')} Add Row</button><button type="button" class="btn reset">Restore Defaults</button><button class="btn primary">Save Template</button></div></div></form>`);
     const tb = $('tbody', f);
     const draw = () => {
-      tb.innerHTML = rows.map((r, i) => `<tr data-i="${i}"><td><input type="text" class="mono" data-k="name" value="${esc(r.name)}"></td><td><input type="number" data-k="ttl" value="${r.ttl}" min="60" style="width:90px"></td>
+      tb.innerHTML = rows.map((r, i) => `<tr data-i="${i}"><td><input type="text" class="mono" data-k="name" value="${esc(r.name)}"></td><td><input type="number" data-k="ttl" value="${r.ttl}" min="60" placeholder="Default" data-w="xs"></td>
         <td><select data-k="type">${d.types.map((t) => `<option ${t === r.type ? 'selected' : ''}>${t}</option>`).join('')}</select></td><td><input type="text" class="mono" data-k="value" value="${esc(r.value)}"></td>
         <td><button type="button" class="btn small danger del" aria-label="Remove row">${icon('trash')}</button></td></tr>`).join('');
     };
     draw();
-    tb.oninput = tb.onchange = (e) => { const tr = e.target.closest('tr'); const k = e.target.dataset.k; if (tr && k) rows[tr.dataset.i][k] = k === 'ttl' ? Number(e.target.value) : e.target.value; };
+    tb.oninput = tb.onchange = (e) => { const tr = e.target.closest('tr'); const k = e.target.dataset.k; if (tr && k) rows[tr.dataset.i][k] = k === 'ttl' ? Number(e.target.value) || '' : e.target.value; };
     tb.onclick = (e) => { const b = e.target.closest('.del'); if (b) { rows.splice(b.closest('tr').dataset.i, 1); draw(); } };
-    $('.add', f).onclick = () => { rows.push({ name: '', ttl: 14400, type: 'A', value: '%ip%' }); draw(); };
-    $('.reset', f).onclick = () => { rows = d.defaults.map((r) => ({ ttl: 14400, ...r })); draw(); };
+    $('.add', f).onclick = () => { rows.push({ name: '', ttl: '', type: 'A', value: '%ip%' }); draw(); };
+    $('.reset', f).onclick = () => { rows = d.defaults.map((r) => ({ ttl: '', ...r })); draw(); };
     f.onsubmit = async (e) => {
       e.preventDefault(); CP.clearErrors(f);
       try { await CP.busy($('.btn.primary', f), () => rpc('dns.setTemplate', { records: rows })); CP.toast('Template saved'); } catch (er) { CP.showError(f, er); }
@@ -111,7 +111,7 @@
     };
     const run = html(`<div class="panel"><div class="ph">Run AutoSSL</div><div class="pb">
       <div class="btn-row"><button class="btn primary all" ${d.certbot ? '' : 'disabled'}>${icon('refresh')} Run AutoSSL For All Users</button>
-      <input type="text" class="one mono" placeholder="username" style="max-width:180px"><button class="btn user" ${d.certbot ? '' : 'disabled'}>Run for One User</button></div>
+      <input type="text" class="one mono" placeholder="username" data-w="m"><button class="btn user" ${d.certbot ? '' : 'disabled'}>Run for One User</button></div>
       <h4>Recent Runs</h4><div class="runs"></div></div></div>`);
     const go = async (btn, account) => {
       try { const r = await CP.busy(btn, () => rpc('autossl.runAll', account ? { account } : {})); CP.toast('AutoSSL started'); showLog(r.id); } catch (e) { CP.fail(e); }

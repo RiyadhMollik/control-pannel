@@ -1,9 +1,9 @@
-# Devtosoft Admin and Devtosoft Panel: architecture
+# DPanel Admin and DPanel Hosting: architecture
 
 A multi-account hosting control panel for Ubuntu 24.04 servers.
 
-- **Devtosoft Admin** (the admin panel) runs on port **2087**. Root and resellers use it to create and manage hosting accounts, packages and the server.
-- **Devtosoft Panel** (the hosting panel) runs on port **2083**. Each hosting account logs in here to manage its own sites.
+- **DPanel Admin** (the admin panel) runs on port **2087**. Root and resellers use it to create and manage hosting accounts, packages and the server.
+- **DPanel Hosting** (the hosting panel) runs on port **2083**. Each hosting account logs in here to manage its own sites.
 
 The layout and workflows follow the familiar hosting-panel design: a searchable tool tree in the admin panel; in the hosting panel, a home page of tool tiles with a General Information and Statistics column. The name, logo, icons and colours are our own, and the name and colours can be changed in the admin panel under Branding.
 
@@ -71,10 +71,11 @@ The ports are only reachable from this machine:
 | 2 | File Manager (editor, upload/download, archives, permissions, trash), Images, Directory Privacy, Disk Usage, FTP accounts and connections (Pure-FTPd), Backup and Backup Wizard, Admin panel Backup Configuration and Restoration, Git with .cpanel.yml deploys, MySQL Databases, Database Wizard, Remote MySQL, phpMyAdmin single sign-on, Admin panel MySQL Overview and Processes | built |
 | 3 | Domains (addon, sub, alias), Redirects, Zone Editor, Site Publisher, Hotlink Protection, Indexes, Error Pages, MIME Types, SSL/TLS (keys, CSRs, certificates, install), SSL/TLS Status and AutoSSL (certbot), Admin panel DNS Zone Manager, Add/Delete Zone, Zone Templates, Nameserver Selection, Manage AutoSSL, Manage SSL Hosts | built |
 | 4 | Email (Postfix, Dovecot, DKIM, spam filtering, Roundcube) | built |
-| 5 | Metrics, Leech Protection, SSH keys, IP blocker, two-factor, API tokens, ModSecurity, ClamAV, firewall | planned |
-| 6 | MultiPHP, Site Software, Node.js and Python apps, Terminal, Cron, Track DNS, User Manager, Tweak Settings | planned |
+| 5 | Metrics, bandwidth limits, Leech Protection, SSH keys, IP Blocker, two-factor, API tokens, ModSecurity, ClamAV, firewall, Security Advisor | built |
+| 6 | MultiPHP, Site Software, Node.js and Python apps, Terminal, Cron, Track DNS, User Manager, Tweak Settings | built |
+| 7 | Networking, service configuration, IP functions, SQL and DNS administration, resellers' privileges, transfers, mail administration, mailing lists, hooks, API documentation | built |
 
-Tools from later phases appear in menus marked as not yet available.
+A tool without a page is shown in the menus as not yet available.
 
 ### How Phase 2 stays isolated
 - File operations run in `agent/helper/userop.js`, spawned with the account's own uid/gid. Every path is resolved with realpath and must stay inside the home directory, so symlinks cannot escape it.
@@ -99,6 +100,41 @@ Tools from later phases appear in menus marked as not yet available.
 - Filters and autoresponders are compiled to Sieve with every value escaped, then checked with `sievec` as the account. Folder names are validated.
 - Webmail single sign-on uses two-hour tokens accepted only from 127.0.0.1. The panel strips client `X-CP-*` headers before proxying, so the token header cannot be forged; port 2096 shows Roundcube's normal login.
 - DKIM keys are per domain (2048-bit RSA) and are included in account backups, so DNS records hosted elsewhere stay valid after a restore.
+
+### How sites are kept apart
+- Each account's PHP-FPM socket is in `/var/lib/cp-fpm` under a secret path, so an `.htaccess` file cannot send requests to another account's PHP.
+- `.htaccess` may not use `FollowSymLinks`, `ExecCGI` or `Includes` (the site answers 500). The web server can read every site, so a followed link could show another account's files. Use `SymLinksIfOwnerMatch`, which also works with rewrite rules.
+- PHP can reach only the account's home. Its temporary files are in `~/tmp`, not in `/tmp`.
+- Database imports run the MySQL client as the account, never as root, with a login limited to that one database (`cp_def_<account>_<hash>`). It stays, locked, when it owns triggers, views or routines.
+- Known limit: Apache checks a link's owner before it opens the file, so a link swapped at that exact moment may still be followed. Closing this completely needs one web server process per account.
+- When a site template changes, the agent writes every site's configuration again at its next start.
+- Node.js and Python apps run in their own systemd units, as the account, with memory, CPU and process limits. Their sockets are in `/run/cp-apps`.
+- The terminal needs a session, a matching Origin and a single-use token, and its whole unit is stopped when the connection ends.
+
+### Files the panel keeps on the server
+
+| Path | Contents |
+|---|---|
+| `/etc/cp/hooks` | Scripts that Manage Hooks may run, owned by root |
+| `/etc/cp/apps` | Settings of Node.js and Python apps |
+| `/etc/cp/web-templates` | Default page, suspended page and new-account files |
+| `/etc/cp/apache/modsec-off` | Domains with ModSecurity switched off |
+| `/var/log/cp/removed` | Logs of removed domains, kept for 30 days |
+
+When a database root password is set in the admin panel, the agent uses its own MySQL login, `cp_agent`, which works only over the local socket.
+
+Running `install.sh` again keeps mail, FTP and certificate settings made in the admin panel.
+
+## API tokens
+
+Create a token under Manage API Tokens in either panel and choose the operations it may call. Then:
+
+```bash
+curl -X POST https://SERVER:2087/api/rpc/accounts.list \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{}'
+```
+
+Tokens cannot manage logins, tokens, root SSH keys, the firewall, hooks or terminals. When you add an operation that could give lasting root access, add it to `NEVER` in `agent/ops/security-auth.js`. API Documentation in the admin panel lists every operation.
 
 ## Agent CLI (root)
 

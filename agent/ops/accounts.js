@@ -29,7 +29,7 @@ function publicAccount(store, a) {
     username: a.username, domain: a.domain, email: a.email, package: a.package, owner: a.owner, ip: a.ip,
     php: a.php_version, suspended: !!a.suspended, suspendReason: a.suspend_reason, theme: a.theme,
     diskUsed: a.disk_used, bwUsed: a.bw_used, limits, overrides: JSON.parse(a.overrides || '{}'),
-    created: a.created, lastLogin: a.last_login, lastIp: a.last_ip, twoFactor: !!a.totp_secret,
+    shell: !!a.shell, created: a.created, lastLogin: a.last_login, lastIp: a.last_ip, twoFactor: !!a.totp_secret,
     home: linux.homeOf(a.username),
   };
 }
@@ -120,6 +120,8 @@ const ops = {
         }
       }
 
+      require('./resellers').checkNew(store, actor, pkg.limits);
+
       // ----- create, undoing every step on failure -----
       const undo = [];
       const log = [];
@@ -154,7 +156,7 @@ const ops = {
         }
         if (await dnsLib.available()) {
           try {
-            if (!store.get('SELECT 1 FROM dns_zones WHERE zone = ?', domain)) { await dnsLib.createZone(store, domain, username, ip); log.push('Created the DNS zone'); }
+            if (!store.get('SELECT 1 FROM dns_zones WHERE zone = ?', domain)) { await dnsLib.createZone(store, domain, username, ip); await require('./resellers').applyNameservers(store, domain, owner); log.push('Created the DNS zone'); }
           } catch (e) { log.push(`DNS zone not created: ${e.message}`); }
         }
         if (mailLib.available()) {
@@ -188,7 +190,7 @@ const ops = {
         const pkg = getPackage(store, args.package);
         if (!pkg) throw httpError(400, 'No such package');
         if (actor.role !== 'root' && pkg.owner !== 'root' && pkg.owner !== actor.name) throw httpError(403, 'You cannot use that package');
-        store.run('UPDATE accounts SET package = ?, shell = ? WHERE username = ?', pkg.name, pkg.limits.shell ? 1 : 0, a.username);
+        require('./resellers').withinTotals(store, actor, () => store.run('UPDATE accounts SET package = ?, shell = ? WHERE username = ?', pkg.name, pkg.limits.shell ? 1 : 0, a.username), () => store.run('UPDATE accounts SET package = ?, shell = ? WHERE username = ?', a.package, a.shell, a.username));
         await linux.setShell(a.username, pkg.limits.shell);
         const o = JSON.parse(a.overrides || '{}');
         await quota.set(a.username, (o.disk_mb !== undefined ? o.disk_mb : pkg.limits.disk_mb) || 0);
@@ -204,7 +206,7 @@ const ops = {
       if (args.domain && args.domain !== a.domain) {
         if (args.domain.startsWith('www.')) throw httpError(400, 'Enter the domain without "www."');
         if (store.get('SELECT domain FROM domains WHERE domain = ?', args.domain)) throw httpError(409, 'That domain already exists on this server');
-        if (store.get('SELECT 1 FROM email_accounts WHERE domain = ? UNION SELECT 1 FROM email_forwarders WHERE domain = ?', a.domain, a.domain)) throw httpError(409, `${a.domain} has email accounts or forwarders. Remove them before changing the main domain.`);
+        if (store.get('SELECT 1 FROM email_accounts WHERE domain = ? UNION SELECT 1 FROM email_forwarders WHERE domain = ? UNION SELECT 1 FROM mail_lists WHERE domain = ?', a.domain, a.domain, a.domain)) throw httpError(409, `${a.domain} has email accounts, forwarders or mailing lists. Remove them before changing the main domain.`);
         const zoneOwner = store.get('SELECT account FROM dns_zones WHERE zone = ?', args.domain);
         if (zoneOwner && zoneOwner.account !== a.username) throw httpError(409, 'A DNS zone for that domain belongs to another account');
         // The old domain's certificate cannot cover the new name: remove it first.
@@ -266,7 +268,7 @@ const ops = {
     async handler({ username, disk_mb, bw_mb }, ctx) {
       const a = mine(ctx, username);
       const o = { ...JSON.parse(a.overrides || '{}'), disk_mb, bw_mb };
-      ctx.store.run('UPDATE accounts SET overrides = ? WHERE username = ?', JSON.stringify(o), username);
+      require('./resellers').withinTotals(ctx.store, ctx.actor, () => ctx.store.run('UPDATE accounts SET overrides = ? WHERE username = ?', JSON.stringify(o), username), () => ctx.store.run('UPDATE accounts SET overrides = ? WHERE username = ?', a.overrides, username));
       const q = await quota.set(username, disk_mb || 0);
       return { mode: q.mode };
     },
@@ -281,6 +283,7 @@ const ops = {
       if (a.suspended) return;
       ctx.store.run('UPDATE accounts SET suspended = 1, suspend_reason = ? WHERE username = ?', reason, username);
       try {
+        await require('./apps').stopAccount(ctx.store, username);
         await linux.lock(username);
         if (await mysql.available()) for (const [u, h] of await mysqlUsersOf(username)) await mysql.sql(`ALTER USER ${mysql.lit(u)}@${mysql.lit(h)} ACCOUNT LOCK`);
         await syncWeb(ctx.store, username);
@@ -302,6 +305,8 @@ const ops = {
       if (!a.suspended) return;
       ctx.store.run('UPDATE accounts SET suspended = 0, suspend_reason = NULL WHERE username = ?', username);
       await linux.unlock(username);
+      require('./apps').reconcile(ctx.store).catch(() => {}); // start its applications again
+      if (require('./accountsplus').isDemo(ctx.store, username)) await linux.setLoginAllowed(username, false);
       if (await mysql.available()) for (const [u, h] of await mysqlUsersOf(username)) await mysql.sql(`ALTER USER ${mysql.lit(u)}@${mysql.lit(h)} ACCOUNT UNLOCK`);
       await syncWeb(ctx.store, username);
       await require('./ftp').rebuild(ctx.store);
@@ -323,9 +328,11 @@ const ops = {
       if (await mysql.available()) {
         const dbs = await mysql.sql(`SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME LIKE ${mysql.lit(`${username}\\_%`)}`);
         for (const [db] of dbs) await mysql.sql(`DROP DATABASE ${mysql.ident(db)}`);
-        for (const [u, h] of await mysqlUsersOf(username)) await mysql.sql(`DROP USER ${mysql.lit(u)}@${mysql.lit(h)}`);
+        const definers = await mysql.sql(`SELECT User, Host FROM mysql.user WHERE User LIKE ${mysql.lit(`cp\\_def\\_${username}\\_%`)}`, { allowFail: true }) || []; // see lib/acctbackup.js
+        for (const [u, h] of [...await mysqlUsersOf(username), ...definers]) await mysql.sql(`DROP USER ${mysql.lit(u)}@${mysql.lit(h)}`);
         log.push(`Removed ${dbs.length} database(s) and the MySQL users`);
       }
+      await require('./apps').stopAccount(ctx.store, username);
       await linux.removeUser(username);
       log.push('Removed system user and home directory');
       for (const d of domainsOf(ctx.store, username)) require('../lib/certs').removeFiles(d.domain);
@@ -358,18 +365,20 @@ const ops = {
       const ftpCount = store.get('SELECT COUNT(*) n FROM ftp_accounts WHERE account = ?', actor.name).n;
       const pub = publicAccount(store, a);
       const count = (t) => doms.filter((d) => d.type === t).length;
+      const rows = (table) => store.get(`SELECT COUNT(*) n FROM ${table} WHERE account = ?`, actor.name).n; // table names below are fixed
       return {
         ...pub,
-        disabledFeatures: [...disabledFeatures(store, a.package)],
+        disabledFeatures: [...disabledFeatures(store, a.package, a.username)],
+        ...require('./accountsplus').flags(store, a),
         usage: {
           disk: { used: a.disk_used, limit: pub.limits.disk_mb === null ? null : pub.limits.disk_mb * MB },
           bandwidth: { used: a.bw_used, limit: pub.limits.bw_mb === null ? null : pub.limits.bw_mb * MB },
           addon_domains: { used: count('addon'), limit: pub.limits.addon_domains },
           sub_domains: { used: count('sub'), limit: pub.limits.sub_domains },
           alias_domains: { used: count('alias'), limit: pub.limits.alias_domains },
-          email_accounts: { used: 0, limit: pub.limits.email_accounts },
-          forwarders: { used: 0, limit: pub.limits.forwarders },
-          autoresponders: { used: 0, limit: pub.limits.autoresponders },
+          email_accounts: { used: rows('email_accounts'), limit: pub.limits.email_accounts },
+          forwarders: { used: rows('email_forwarders'), limit: pub.limits.forwarders },
+          autoresponders: { used: rows('autoresponders'), limit: pub.limits.autoresponders },
           databases: { used: dbCount, limit: pub.limits.databases },
           ftp_accounts: { used: ftpCount, limit: pub.limits.ftp_accounts },
         },
@@ -398,7 +407,7 @@ function start({ store }) {
     }
   };
   setTimeout(() => measure().catch(() => {}), 5000).unref();
-  setInterval(() => measure().catch(() => {}), 30 * 60 * 1000).unref();
+  require('../lib/jobs').register({ id: 'disk_usage', title: 'Measure account disk usage', schedule: '*/30 * * * *', fn: () => measure() });
 }
 
-module.exports = { ops, start, setSystemPassword, syncWeb, limitsOf, row };
+module.exports = { ops, start, setSystemPassword, syncWeb, limitsOf, row, mine, publicAccount, domainsOf };

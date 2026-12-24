@@ -26,7 +26,10 @@ function ensureLayout(user) {
   const id = linux.ids(user);
   const www = Number(fs.readFileSync('/etc/group', 'utf8').split('\n').find((l) => l.startsWith('www-data:')).split(':')[2]);
   const dir = path.join(linux.homeOf(user), '.htpasswds');
-  if (!fs.existsSync(dir)) { fs.mkdirSync(dir); fs.chownSync(dir, id.uid, www); fs.chmodSync(dir, 0o2750); }
+  try { fs.mkdirSync(dir, { mode: 0o700 }); } catch (e) { if (e.code === 'EEXIST') return; throw e; }
+  // The account can swap the new folder for a link at any moment, so change what was opened, never the name.
+  let fd; try { fd = fs.openSync(dir, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW); } catch { return; }
+  try { fs.fchownSync(fd, id.uid, www); fs.fchmodSync(fd, 0o2750); } finally { fs.closeSync(fd); }
 }
 
 const call = (op, feature, schema, { write = false, read = true, quota = false, prep } = {}) => ({
@@ -109,13 +112,9 @@ const ops = {
     schema: v.obj({}),
     async handler(_, ctx) {
       assertQuota(ctx);
-      const { sock, leftover } = ctx.stream;
-      const child = spawnAs(ctx.actor.name, 'homeRestore', {});
-      child.stdin.on('error', () => {}); child.stdout.resume();
-      if (leftover.length) child.stdin.write(leftover);
-      sock.pipe(child.stdin); sock.resume();
-      await child.done;
-      return { ok: true };
+      const restore = require('../lib/restore'); const tar = require('../lib/tar');
+      const s = await restore.writeHome(ctx.actor.name, tar.entries(tar.gunzip(require('./backups').streamBody(ctx)), restore.limits()));
+      return { ok: true, files: s.files, skipped: s.skipped, htaccess: s.htaccess.length };
     },
   },
 

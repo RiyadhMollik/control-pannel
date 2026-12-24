@@ -20,7 +20,7 @@ function run(cmd, args = [], opts = {}) {
         stderr: String(stderr || (err && err.code === 'ENOENT' ? `${cmd}: command not found` : (err && err.killed ? `${cmd}: timed out` : ''))),
       });
     });
-    if (opts.input !== undefined) child.stdin.end(opts.input);
+    if (opts.input !== undefined) { child.stdin.on('error', () => {}); child.stdin.end(opts.input); } // the program may exit without reading it
   });
 }
 

@@ -69,6 +69,7 @@ async function rebuild(store) {
     add(f.source === `@${f.domain}` ? `@${f.domain}` : f.source, f.dest);
   }
   for (const [src, list] of aliases) if (!src.startsWith('@') && vmailbox.includes(`${src} OK`) && !list.includes(src)) list.unshift(src);
+  for (const [src, dst] of require('../ops/mailplus').aliases(store, localSet)) if (!aliases.has(src)) add(src, dst); // mailing lists
   for (const d of local) {
     if (d.default_action === 'blackhole') add(`@${d.domain}`, 'cp-blackhole@localhost');
     else if (d.default_action === 'forward' && d.default_target) add(`@${d.domain}`, d.default_target);
@@ -154,11 +155,11 @@ async function publishDkim(store, domain, { spf = false } = {}) {
   const name = dns.relName(zone, `${SELECTOR}._domainkey.${domain}.`);
   store.tx(() => {
     store.run("DELETE FROM dns_records WHERE zone = ? AND name = ? AND type = 'TXT'", zone, name);
-    store.run("INSERT INTO dns_records (zone, name, ttl, type, value) VALUES (?, ?, ?, 'TXT', ?)", zone, name, dns.DEFAULT_TTL, rec);
+    store.run("INSERT INTO dns_records (zone, name, ttl, type, value) VALUES (?, ?, ?, 'TXT', ?)", zone, name, dns.ttlFor(store), rec);
     if (spf) {
       const at = dns.relName(zone, `${domain}.`);
       store.run("DELETE FROM dns_records WHERE zone = ? AND name = ? AND type = 'TXT' AND value LIKE 'v=spf1%'", zone, at);
-      store.run("INSERT INTO dns_records (zone, name, ttl, type, value) VALUES (?, ?, ?, 'TXT', ?)", zone, at, dns.DEFAULT_TTL, expectedSpf(store, domain));
+      store.run("INSERT INTO dns_records (zone, name, ttl, type, value) VALUES (?, ?, ?, 'TXT', ?)", zone, at, dns.ttlFor(store), expectedSpf(store, domain));
     }
   });
   await dns.writeZone(store, zone);
@@ -299,11 +300,12 @@ function parseLog(lines) {
     const e = byId.get(id) || { from: '', client: '', size: 0, subject: '' };
     byId.set(id, e);
     let x;
-    if ((x = rest.match(/^client=(.*)$/))) e.client = x[1];
+    if ((x = rest.match(/^client=(.*)$/))) { e.client = x[1]; const u = rest.match(/sasl_username=([^,\s]+)/); if (u) e.user = u[1]; }
+    else if ((x = rest.match(/^uid=(\d+) from=</))) e.uid = Number(x[1]); // sent by a program on this server
     else if ((x = rest.match(/^from=<([^>]*)>, size=(\d+)/))) { e.from = x[1]; e.size = Number(x[2]); }
     else if ((x = rest.match(/sasl_username=(\S+)/))) e.user = x[1];
     else if ((x = rest.match(/^to=<([^>]*)>,(?: orig_to=<([^>]*)>,)? relay=([^,]+),.*? status=(\w+) \((.*)\)$/))) {
-      out.push({ id, time: t, from: e.from, to: x[1], origTo: x[2] || null, relay: x[3], status: x[4], result: x[5], size: e.size, client: e.client, user: e.user || null, service: svc });
+      out.push({ id, time: t, from: e.from, to: x[1], origTo: x[2] || null, relay: x[3], status: x[4], result: x[5], size: e.size, client: e.client, user: e.user || null, uid: e.uid ?? null, service: svc });
     }
   }
   return out.sort((a, b) => (b.time || 0) - (a.time || 0));
@@ -317,9 +319,17 @@ const sent = new Map(); // key -> [timestamps of messages sent in the last hour]
 const resetSending = (account) => sent.delete(`acct:${account}`);
 // Ends open IMAP/POP3 sessions of a mailbox (after a password change, suspension or removal).
 const kick = (address) => run('doveadm', ['kick', address]);
+const recent = (k) => { const now = Date.now(); const a = (sent.get(k) || []).filter((t) => now - t < 3600000); sent.set(k, a); return a; };
+// Counts n messages sent by the server for an account (mailing lists). false: over the hourly limit, nothing counted.
+function countSending(store, account, n) {
+  const max = require('../ops/accounts').limitsOf(store, store.get('SELECT * FROM accounts WHERE username = ?', account)).max_email_per_hour;
+  const a = recent(`acct:${account}`);
+  if (max !== null && max !== undefined && a.length + n > max) return false;
+  for (let i = 0; i < n; i++) a.push(Date.now());
+  return true;
+}
 function startPolicy(store) {
   if (policyServer) return;
-  const recent = (k) => { const now = Date.now(); const a = (sent.get(k) || []).filter((t) => now - t < 3600000); sent.set(k, a); return a; };
   policyServer = net.createServer((sock) => {
     let buf = '';
     sock.setTimeout(30000, () => sock.destroy());
@@ -357,5 +367,5 @@ function decide(store, req, recent) {
 
 module.exports = {
   available, rebuild, writeSieve, writeAllSieve, checkSieve, sieveScript, publishDkim, dkimRecord, readDkimKey, restoreDkimKey, expectedSpf, removeDomain, writeSso,
-  usage, folders, readLog, parseLog, startPolicy, resetSending, kick, mailHome, sievePath, mailDomains, LOCAL, SELECTOR, POLICY_PORT, MAIL_LOG,
+  usage, folders, readLog, parseLog, startPolicy, countSending, resetSending, kick, mailHome, sievePath, mailDomains, LOCAL, SELECTOR, POLICY_PORT, MAIL_LOG,
 };
