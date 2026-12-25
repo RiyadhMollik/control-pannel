@@ -121,6 +121,15 @@ A tool without a page is shown in the menus as not yet available.
 - **IPv6**: when a zone is written, each A record with the account's IPv4 address gets a matching AAAA record, unless the name has its own.
 - **Panel upgrade**: only a commit that builds on the installed one is accepted. It runs in its own unit, saves the program and the database first, and puts them back when the new version does not answer.
 
+- **External logins**: the provider's signed proof, the browser and the address it came from are all checked. An account is only found by a link its owner made after entering the password. Two-factor codes, security questions, suspension and the brute force limit apply as with a password.
+- **Plugins**: a plugin's page has an origin of its own (`sandbox` policy) and can only ask for the operations root approved. Archives are read in memory; nothing in them is run on the server.
+- **ModSecurity vendors**: rule files may hold rules only, may read no files but their own lists, and are tested by Apache first.
+- **Perl and PEAR modules**: built as the account, in a confined unit, inside its home.
+- **DNS Cluster**: BIND catalog zones. Transfers need the TSIG key and a listed address.
+- **Configuration Cluster**: the other server's certificate is pinned; the API token is sent only after it matched.
+- **Database profiles**: an SSH tunnel replaces the local MySQL socket. The other server is refused if it lets anyone in without a password.
+- **MySQL upgrade**: checks MySQL's signing key and tests the settings with the new version, then copies the data. MySQL 8.0 comes back if anything is missing or the listening address changes.
+
 ### Languages
 Texts are written in English in the pages. `web/ui/common/lang.js` replaces texts that match an entry in `web/ui/common/locales/*.json` exactly, so a missing translation stays English.
 
@@ -131,6 +140,9 @@ Texts are written in English in the pages. `web/ui/common/lang.js` replaces text
 | `/etc/cp/hooks` | Scripts that Manage Hooks may run, owned by root |
 | `/etc/cp/apps` | Settings of Node.js and Python apps |
 | `/var/lib/cp/update` | The saved previous version and the log of the last panel upgrade |
+| `/var/lib/cp/mysql-upgrade` | Log of the MySQL upgrade, and the copy of the databases while it runs |
+| `/var/lib/cp/mysql-profile` | Key and login for the other database server |
+| `/etc/modsecurity/cp-vendors` | Added ModSecurity rule sets |
 | `/var/lib/cp-calendar` | Calendars and contacts |
 | `/var/lib/bind/cp` | Signed DNS zones and their keys |
 | `/etc/cp/web-templates` | Default page, suspended page and new-account files |

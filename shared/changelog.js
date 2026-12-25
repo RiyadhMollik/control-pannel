@@ -2,6 +2,14 @@
 // What changed in the panel, newest first (Panel Changelog). Taken from the project's own history; add an entry
 // with every release.
 module.exports = [
+  { version: '1.0.0', date: '2026-12-25', title: 'The remaining tools', changes: [
+    'Log in with Google, Microsoft or another provider, and security questions for new addresses',
+    'DNS Cluster and Configuration Cluster for several servers',
+    'Databases on another MySQL server, and the upgrade to MySQL 8.4',
+    'BoxTrapper, email filtering by country, and mailbox conversion',
+    'Plugins, themes, more ModSecurity rule sets, Perl modules and PEAR packages',
+    'Server monitoring charts, IP migration, moving accounts to another disk, and forced reboot',
+  ] },
   { version: '1.0.0', date: '2026-12-24', title: 'Closer to complete', changes: [
     'Backups can also go to S3, SFTP or FTP servers, encrypted if you want',
     'Jailed shell for accounts with SSH access',

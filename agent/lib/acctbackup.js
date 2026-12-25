@@ -38,7 +38,7 @@ function pipeProcess(cmd, args, { stdin, stdout, env, uid, gid } = {}) {
 // Streams a database dump (plain SQL) into `out`.
 async function dumpDatabase(db, out) {
   if (!/^[a-z0-9_]{1,64}$/.test(db)) throw Object.assign(new Error('Invalid database'), { status: 400 });
-  return pipeProcess('mysqldump', ['--protocol=socket', `-u${await mysql.adminUser()}`, '--single-transaction', '--routines', '--triggers', '--events',
+  return pipeProcess('mysqldump', [...await mysql.adminArgs(), '--single-transaction', '--routines', '--triggers', '--events',
     '--default-character-set=utf8mb4', '--no-tablespaces', '--', db], { stdout: out });
 }
 

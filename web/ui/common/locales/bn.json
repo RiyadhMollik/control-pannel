@@ -393,5 +393,21 @@
  "Self-signed": "স্ব-স্বাক্ষরিত",
  "Active": "সক্রিয়",
  "Suspended": "স্থগিত",
- "Unlimited": "সীমাহীন"
+ "Unlimited": "সীমাহীন",
+ "BoxTrapper": "বক্সট্র্যাপার",
+ "Perl Modules": "পার্ল মডিউল",
+ "PHP PEAR Packages": "পিএইচপি PEAR প্যাকেজ",
+ "Forceful Server Reboot": "সার্ভার জোর করে রিবুট",
+ "Server Monitoring": "সার্ভার পর্যবেক্ষণ",
+ "Move Accounts to Another Disk": "অ্যাকাউন্ট অন্য ডিস্কে সরান",
+ "DNS Cluster": "ডিএনএস ক্লাস্টার",
+ "Configuration Cluster": "কনফিগারেশন ক্লাস্টার",
+ "IP Migration Wizard": "আইপি স্থানান্তর উইজার্ড",
+ "Mailbox Conversion": "মেইলবক্স রূপান্তর",
+ "Module Installers": "মডিউল ইনস্টলার",
+ "MySQL® Version Upgrade": "MySQL® সংস্করণ আপগ্রেড",
+ "Manage Database Profiles": "ডেটাবেজ প্রোফাইল পরিচালনা",
+ "Manage External Authentications": "বাহ্যিক লগইন পরিচালনা",
+ "ModSecurity® Vendors": "ModSecurity® নিয়ম সরবরাহকারী",
+ "Manage Plugins": "প্লাগইন পরিচালনা"
 }

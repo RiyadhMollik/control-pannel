@@ -133,12 +133,15 @@ async function writeZone(store, zone, { removed = false, moved = false } = {}) {
   fs.renameSync(tmp, file);
   if (moved) { await writeZoneList(store); await rndc(['reload']); if (signed) fs.rmSync(plain, { force: true }); } else if (!existed) { await writeZoneList(store); await rndc(['reconfig']); } else await rndc(['reload', zone]);
 }
+let catalogTimer = null;
 async function writeZoneList(store) {
   const zones = store.all('SELECT zone FROM dns_zones ORDER BY zone').map((z) => z.zone).filter((z) => ZONE.test(z));
-  const text = `// Managed by the control panel.\n${zones.map((z) => `zone "${z}" { type master; ${isSigned(store, z) ? `file "${path.join(SIGNED_DIR, `${z}.db`)}"; key-directory "${KEYS_DIR}"; dnssec-policy default; inline-signing yes;` : `file "${path.join(ZONES_DIR, `${z}.db`)}";`} allow-transfer { none; }; };`).join('\n')}\n`;
+  const cluster = require('../ops/dnscluster'); const copies = cluster.zoneOptions(store);
+  const text = `// Managed by the control panel.\n${zones.map((z) => `zone "${z}" { type master; ${isSigned(store, z) ? `file "${path.join(SIGNED_DIR, `${z}.db`)}"; key-directory "${KEYS_DIR}"; dnssec-policy default; inline-signing yes;` : `file "${path.join(ZONES_DIR, `${z}.db`)}";`} ${copies} };`).join('\n')}\n${fs.existsSync(cluster.CONF) ? `include "${cluster.CONF}";\n` : ''}`;
   fs.writeFileSync(`${ZONES_CONF}.new`, text, { mode: 0o644 });
   fs.renameSync(`${ZONES_CONF}.new`, ZONES_CONF);
   const chk = await run('named-checkconf', []);
+  clearTimeout(catalogTimer); catalogTimer = setTimeout(() => cluster.zonesChanged(store).catch((e) => console.error('[cpd] dns cluster:', e.message)), 1500); catalogTimer.unref();
   if (!chk.ok) throw httpError(500, `BIND configuration error: ${(chk.stdout + chk.stderr).trim().split('\n')[0]}`);
 }
 function chownBind(file) {

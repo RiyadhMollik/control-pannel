@@ -106,6 +106,7 @@ async function unlock(user) { await must('usermod', ['--unlock', '--expiredate',
 async function removeUser(user) {
   await run('pkill', ['-KILL', '-u', user]);
   await new Promise((r) => setTimeout(r, 300));
+  await require('./homedisk').forget(user); // an account on another disk
   await run('crontab', ['-r', '-u', user]);
   const r = await run('userdel', ['--remove', user], { timeout: 120000 });
   // userdel exits 12 when the mail spool is missing — the user is still gone.

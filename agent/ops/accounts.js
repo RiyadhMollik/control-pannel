@@ -393,8 +393,8 @@ const ops = {
   },
   'account.setTheme': {
     role: 'account', audit: false,
-    schema: v.obj({ theme: v.oneOf(['light', 'dark']) }),
-    handler({ theme }, { store, actor }) { store.run('UPDATE accounts SET theme = ? WHERE username = ?', theme, actor.name); },
+    schema: v.obj({ theme: v.str({ re: /^[a-z][a-z0-9-]{1,29}$/ }) }),
+    handler({ theme }, { store, actor, httpError }) { if (require('./plugins').look(store, theme).id !== theme) throw httpError(404, 'No such theme'); store.run('UPDATE accounts SET theme = ? WHERE username = ?', theme, actor.name); },
   },
 };
 

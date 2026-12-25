@@ -393,5 +393,21 @@
  "Self-signed": "Autofirmado",
  "Active": "Activo",
  "Suspended": "Suspendido",
- "Unlimited": "Ilimitado"
+ "Unlimited": "Ilimitado",
+ "BoxTrapper": "BoxTrapper",
+ "Perl Modules": "Módulos de Perl",
+ "PHP PEAR Packages": "Paquetes PEAR de PHP",
+ "Forceful Server Reboot": "Reinicio forzado del servidor",
+ "Server Monitoring": "Monitorización del servidor",
+ "Move Accounts to Another Disk": "Mover cuentas a otro disco",
+ "DNS Cluster": "Clúster de DNS",
+ "Configuration Cluster": "Clúster de configuración",
+ "IP Migration Wizard": "Asistente de migración de IP",
+ "Mailbox Conversion": "Conversión de buzones",
+ "Module Installers": "Instaladores de módulos",
+ "MySQL® Version Upgrade": "Actualización de versión de MySQL®",
+ "Manage Database Profiles": "Administrar perfiles de base de datos",
+ "Manage External Authentications": "Administrar autenticaciones externas",
+ "ModSecurity® Vendors": "Proveedores de ModSecurity®",
+ "Manage Plugins": "Administrar complementos"
 }

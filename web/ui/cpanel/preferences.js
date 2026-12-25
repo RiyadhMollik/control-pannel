@@ -35,13 +35,13 @@
   };
 
   CP.views.change_style = async (root, _p, _s, acct) => {
+    const looks = await rpc('themes.list');
     const f = html(`<div class="panel"><div class="ph">Choose a style</div><div class="pb">
-      <label class="check f"><input type="radio" name="theme" value="light" ${acct.theme !== 'dark' ? 'checked' : ''}> Light</label>
-      <label class="check f"><input type="radio" name="theme" value="dark" ${acct.theme === 'dark' ? 'checked' : ''}> Dark</label>
+      ${CP.themeChoice(looks)}
       <div class="btn-row"><button class="btn primary">Apply</button></div></div></div>`);
     $('button', f).onclick = async () => {
       const theme = CP.formData(f).theme;
-      try { await rpc('account.setTheme', { theme }); acct.theme = theme; document.documentElement.dataset.theme = theme; CP.toast('Style applied'); } catch (e) { CP.fail(e); }
+      try { await rpc('account.setTheme', { theme }); acct.theme = theme; CP.applyTheme([{ id: 'light', base: 'light' }, { id: 'dark', base: 'dark' }, ...looks.themes].find((t) => t.id === theme)); CP.toast('Style applied'); } catch (e) { CP.fail(e); }
     };
     root.append(f);
   };

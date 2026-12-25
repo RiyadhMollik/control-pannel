@@ -16,10 +16,11 @@
   CP.cpanelShell = async (session) => {
     const { branding } = session;
     let acct = await CP.rpc('account.summary');
-    document.documentElement.dataset.theme = acct.theme === 'dark' ? 'dark' : 'light';
+    const looks = await CP.rpc('themes.list'); CP.applyTheme(looks.current);
     const off = new Set(acct.disabledFeatures);
     const groupName = Object.fromEntries(F.CPANEL_GROUPS);
     const tools = F.CPANEL.filter((t) => !off.has(t.id)).map((t) => ({ ...t, icon: CP.toolIcon(t), sub: groupName[t.group] }));
+    for (const p of await CP.pluginTools()) tools.push({ ...p, group: 'advanced', sub: groupName.advanced });
     const byId = Object.fromEntries(tools.map((t) => [t.id, t]));
     const ssl = async () => (byId.ssl_status ? (await CP.rpc('ssl.status')).names : []);
 
@@ -75,7 +76,7 @@
         <dt>Home Directory</dt><dd>${esc(acct.home)}</dd>
         <dt>Last Login IP Address</dt><dd>${esc(acct.lastIp || '—')}</dd>
         <dt>Package</dt><dd>${esc(acct.package)}</dd>
-        <dt>Theme</dt><dd>${acct.theme === 'dark' ? 'Dark' : 'Light'}${byId.change_style ? ' (<a href="#/change_style">change</a>)' : ''}</dd>
+        <dt>Theme</dt><dd>${esc({ light: 'Light', dark: 'Dark' }[acct.theme] || (looks.themes.find((t) => t.id === acct.theme) || { name: 'Light' }).name)}${byId.change_style ? ' (<a href="#/change_style">change</a>)' : ''}</dd>
       </dl><p><a href="#/server_information">Server Information</a></p></div></div>`));
       if (byId.ssl_status) {
         ssl().then((names) => {

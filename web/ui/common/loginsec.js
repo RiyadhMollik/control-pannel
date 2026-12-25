@@ -54,6 +54,28 @@
     box.append(f);
   };
 
+  // ---------- external logins and security questions ----------
+  CP.externalLogins = async (root) => {
+    const d = await rpc('extlogin.mine'); if (d.viaAdmin || (!d.providers.length && !d.links.length)) return;
+    const p = html('<div class="panel"><div class="ph">External Logins</div><div class="pb"><p>Log in with an account you already have elsewhere. Your password keeps working.</p></div></div>'); const name = (id) => (d.providers.find((x) => x.id === id) || { name: id }).name;
+    $('.pb', p).append(CP.table({ rows: d.links, empty: 'Nothing is linked yet.', columns: [{ key: 'provider', label: 'Provider', render: (l) => esc(name(l.provider)) }, { key: 'label', label: 'Login' }, { key: 'last_used', label: 'Last Used', render: (l) => esc(l.last_used ? CP.date(l.last_used) : 'Never') },
+      { key: 'x', label: '', sort: false, cls: 'actions', render: (l) => CP.actions([{ label: 'Remove', cls: 'danger', onClick: (e) => CP.act(e.currentTarget, () => rpc('extlogin.unlink', { id: l.id }), 'Removed') }]) }] }));
+    if (d.providers.length) {
+      const f = html(`<form><div class="grid2"><label class="f"><span>Provider</span><select name="provider">${d.providers.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select></label><label class="f"><span>Your Password</span><input type="password" name="password" autocomplete="current-password" required></label></div><div class="btn-row"><button class="btn" type="submit">Link</button></div></form>`);
+      CP.submit(f, async (x) => { location.href = (await CP.request('/api/openid/link', x)).url; }); $('.pb', p).append(f);
+    }
+    root.append(p);
+  };
+  CP.questionsForm = async (root, onDone) => {
+    const d = await rpc('secquestions.get'); if (d.viaAdmin || (!d.on && !d.set.length)) return; const id = `q${Math.random().toString(36).slice(2)}`;
+    const f = html(`<form class="panel" autocomplete="off"><div class="ph">Security Questions${d.set.length ? ' <span class="badge ok">Set</span>' : ''}</div><div class="pb"><p>One of them is asked when you log in from an address you did not use before. Upper and lower case do not matter.</p><datalist id="${id}">${d.suggestions.map((q) => `<option value="${esc(q)}">`).join('')}</datalist>
+      ${[0, 1, 2].map((i) => `<div class="grid2"><label class="f"><span>Question ${i + 1}</span><input type="text" class="q" list="${id}" maxlength="200" value="${esc(d.set[i] || d.suggestions[i])}" required></label><label class="f"><span>Answer ${i + 1}</span><input type="text" class="a" minlength="3" maxlength="200" required></label></div>`).join('')}
+      <label class="f"><span>Your Password</span><input type="password" name="password" autocomplete="current-password" required></label><div class="btn-row"><button class="btn primary" type="submit">Save</button>${d.addresses.length ? '<button class="btn forget" type="button">Forget Known Addresses</button>' : ''}</div></div></form>`);
+    CP.submit(f, async (x) => { const a = $$('.a', f); await rpc('secquestions.set', { password: x.password, answers: $$('.q', f).map((q, i) => ({ question: q.value, answer: a[i].value })) }); CP.toast('Security questions saved'); onDone(); });
+    if ($('.forget', f)) $('.forget', f).onclick = (e) => CP.act(e.currentTarget, () => rpc('secquestions.forget'), 'Known addresses forgotten');
+    root.append(f);
+  };
+
   // ---------- API tokens ----------
   CP.tokenPanel = async (root, session, { all = false } = {}) => {
     const { tokens, ops } = await rpc('apitokens.list', { all });
@@ -103,10 +125,11 @@
   function mustScreen(session) {
     const need = session.actor.must; document.body.innerHTML = '';
     const el = html(`<div class="login-wrap"><div class="login-brand">${CP.wordmark(session.branding, session.actor.kind === 'admin' ? 'Admin' : 'Hosting')}</div>
-      <div class="modal wide"><div class="modal-b"><div class="alert warn">${need[0] === 'password' ? 'You must choose a new password before you can continue.' : 'This server requires two-factor authentication. Set it up to continue.'}</div><div class="work"></div>
+      <div class="modal wide"><div class="modal-b"><div class="alert warn">${need[0] === 'password' ? 'You must choose a new password before you can continue.' : need[0] === 'questions' ? 'This server asks security questions at logins from new addresses. Choose yours to continue.' : 'This server requires two-factor authentication. Set it up to continue.'}</div><div class="work"></div>
       <button class="btn link out">Log out</button></div></div></div>`);
     document.body.append(el); $('.out', el).onclick = CP.logout;
     const work = $('.work', el); const next = () => location.reload();
+    if (need[0] === 'questions') { CP.questionsForm(work, next).catch(CP.fail); return; }
     if (need[0] !== 'password') { CP.twoFactorSetup(work, next); return; }
     const f = html(`<form class="panel"><div class="ph">Change Password</div><div class="pb"><label class="f"><span>Current Password</span><input type="password" name="current" autocomplete="current-password" required></label><div class="pw"></div>
       <div class="btn-row"><button class="btn primary" type="submit">Change Password</button></div></div></form>`);

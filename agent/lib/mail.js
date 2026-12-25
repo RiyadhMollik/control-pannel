@@ -21,6 +21,10 @@ const httpError = (status, msg, field) => Object.assign(new Error(msg), { status
 
 const available = () => fs.existsSync('/usr/sbin/postfix') && fs.existsSync('/usr/sbin/dovecot');
 const mailHome = (user, domain, local) => path.join(linux.homeOf(user), 'mail', domain, local);
+// While a mailbox is converted, its other copy belongs to this user, which nobody can log in as.
+const CONVERT = 'cp-convert@conversion.invalid'; const second = { box: null, location: null };
+// A mailbox is mdbox when its folder says so (Mailbox Conversion); that also holds after a restore.
+const isMdbox = (user, domain, local) => fs.existsSync(path.join(mailHome(user, domain, local), 'mdbox', 'storage'));
 const sieveRel = (domain, local) => `/etc/${domain}/${local}/filter.sieve`;
 const sievePath = (user, domain, local) => path.join(linux.homeOf(user), sieveRel(domain, local));
 const ids = (user) => { const st = fs.statSync(linux.homeOf(user)); return { uid: st.uid, gid: st.gid }; };
@@ -92,9 +96,11 @@ async function rebuild(store) {
   for (const b of boxes) {
     let id; try { id = ids(b.account); } catch { continue; }
     const extra = [`userdb_quota_rule=*:storage=${b.quota_mb ? `${b.quota_mb}M` : '0'}`, `userdb_sieve=${sievePath(b.account, b.domain, b.local)}`];
+    if (isMdbox(b.account, b.domain, b.local)) extra.push('userdb_mail=mdbox:~/mdbox', 'userdb_quota=count:mailbox', 'userdb_quota_vsizes=yes');
     if (b.suspend_login || b.acct_suspended) extra.push('nologin', 'reason=Login to this mailbox is suspended.');
     pw.push(`${b.address}:${b.password_hash}:${id.uid}:${id.gid}::${mailHome(b.account, b.domain, b.local)}::${extra.join(' ')}`);
   }
+  if (second.box) { const id = ids(second.box.account); pw.push(`${CONVERT}:{SHA512-CRYPT}!:${id.uid}:${id.gid}::${mailHome(second.box.account, second.box.domain, second.box.local)}::userdb_mail=${second.location} userdb_quota=count:mailbox userdb_quota_vsizes=yes nologin`); }
   const dovecotGid = gidOf('dovecot');
   writeAtomic(path.join(DOVECOT_DIR, 'passwd'), `${pw.join('\n')}\n`, 0o640, dovecotGid);
   await require('../ops/calendar').sync(store).catch((e) => console.error('[cpd]', e.message));
@@ -224,6 +230,7 @@ function sieveScript(store, box) {
     if (spam.spamBox) rules.push('if header :is "X-Spam-Flag" "YES" { fileinto :create "Junk"; stop; }');
     if (rules.length) out.push(spam.whitelist.length ? `if not address :is "from" ${JSON.stringify(spam.whitelist)} {\n${rules.join('\n')}\n}` : rules.join('\n'));
   }
+  out.push(...require('../ops/boxtrapper').sieve(store, box));
   if (auto) {
     const now = [];
     if (auto.start) now.push(`currentdate :value "ge" "iso8601" ${q(new Date(auto.start).toISOString())}`);
@@ -367,6 +374,6 @@ function decide(store, req, recent) {
 }
 
 module.exports = {
-  available, rebuild, writeSieve, writeAllSieve, checkSieve, sieveScript, publishDkim, dkimRecord, readDkimKey, restoreDkimKey, expectedSpf, removeDomain, writeSso,
+  mailHome, isMdbox, CONVERT, second, available, rebuild, writeSieve, writeAllSieve, checkSieve, sieveScript, publishDkim, dkimRecord, readDkimKey, restoreDkimKey, expectedSpf, removeDomain, writeSso,
   usage, folders, readLog, parseLog, startPolicy, countSending, resetSending, kick, mailHome, sievePath, mailDomains, LOCAL, SELECTOR, POLICY_PORT, MAIL_LOG,
 };

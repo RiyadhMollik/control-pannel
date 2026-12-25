@@ -1,0 +1,9 @@
+{
+  "id": "domain-overview",
+  "name": "Domain Overview",
+  "version": "1.0",
+  "author": "DPanel",
+  "description": "Lists the domains of the account.",
+  "panels": ["cpanel"],
+  "operations": ["domains.list"]
+}

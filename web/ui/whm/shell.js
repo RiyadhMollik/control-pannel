@@ -10,9 +10,11 @@
   const rootDisk = (o) => o.disks.find((d) => d.mount === '/') || o.disks[0] || { used: 0, size: 0 };
   const catHref = (name) => `#/category?${new URLSearchParams({ name })}`;
 
-  CP.whmShell = (session) => {
+  CP.whmShell = async (session) => {
     const { branding, actor } = session;
     const cats = items(actor);
+    const [extra] = await Promise.all([CP.pluginTools(), CP.rpc('themes.list').then((d) => CP.applyTheme(d.current)).catch(() => {})]);
+    if (extra.length) cats.push({ category: 'Plugins', items: extra });
     const tools = cats.flatMap((c) => c.items.map((i) => ({ ...i, cat: c.category, sub: c.category, icon: CP.whmIcon(i.id, c.category) })));
     const byId = Object.fromEntries(tools.map((t) => [t.id, t]));
     CP.whmTools = tools;

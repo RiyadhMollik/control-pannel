@@ -387,4 +387,5 @@ function start({ store }) {
   clean(); setInterval(clean, 3600000).unref();
 }
 
-module.exports = { ops, schema, start, aliases, exists, checkList, restoreLists };
+const addressOf = (h) => fromOf({ get: () => h }).address;
+module.exports = { ops, schema, start, decodeWords, addressOf, aliases, exists, checkList, restoreLists };

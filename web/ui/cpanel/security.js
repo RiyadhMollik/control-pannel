@@ -4,7 +4,7 @@
   const { $, $$, esc, html, rpc } = CP;
   const on = (yes, a = 'On', b = 'Off') => `<span class="badge ${yes ? 'ok' : ''}">${yes ? a : b}</span>`;
 
-  CP.views.two_factor = (root) => CP.twoFactorPanel(root);
+  CP.views.two_factor = async (root) => { await CP.twoFactorPanel(root); await CP.externalLogins(root); await CP.questionsForm(root, CP.reload); };
   CP.views.api_tokens = (root, _p, session) => CP.tokenPanel(root, session);
 
   // ---------------------------------------------------------------- SSH Access

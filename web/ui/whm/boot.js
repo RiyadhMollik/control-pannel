@@ -5,10 +5,10 @@
   CP.applyBranding(s.branding);
   await CP.lang.init(s);
   if (!s.actor) {
-    CP.loginScreen({ branding: s.branding, panelLabel: 'Admin', onLogin: () => location.reload() }); document.body.append(CP.lang.loginSelect());
+    CP.loginScreen({ branding: s.branding, logins: s.logins, panelLabel: 'Admin', onLogin: () => location.reload() }); document.body.append(CP.lang.loginSelect());
     return;
   }
   CP.csrf = s.csrf;
   CP.cpanelPort = s.ports.cpanel;
-  CP.whmShell(s);
+  await CP.whmShell(s);
 }());

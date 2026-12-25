@@ -54,7 +54,7 @@ function redactValue(v, depth = 0) {
   if (!v || typeof v !== 'object') return v;
   if (depth > 5) return '…';
   if (Array.isArray(v)) return v.map((x) => redactValue(x, depth + 1));
-  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, /pass|secret|token|key|content|data|pem|^current$|^otp$/i.test(k) ? '…' : redactValue(x, depth + 1)]));
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, /pass|secret|token|key|content|data|pem|answer|^current$|^otp$/i.test(k) ? '…' : redactValue(x, depth + 1)]));
 }
 const redact = (args) => JSON.stringify(redactValue(args || {}));
 

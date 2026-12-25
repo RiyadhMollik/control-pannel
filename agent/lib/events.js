@@ -37,7 +37,7 @@ function checkScript(name) {
   return file;
 }
 function safeArgs(args) {
-  return Object.fromEntries(Object.entries(args || {}).filter(([k]) => !/pass|secret|token|key|content|data|otp|current|pem|cert/i.test(k)));
+  return Object.fromEntries(Object.entries(args || {}).filter(([k]) => !/pass|secret|token|key|content|data|otp|current|pem|cert|answer/i.test(k)));
 }
 
 async function runHook(store, hook, payload) {

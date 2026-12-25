@@ -41,7 +41,7 @@ async function realUser(name) {
 // MySQL has no RENAME DATABASE. The copy goes through mysqldump, so views, triggers, routines and events come along;
 // the old database stays read-only until the copy has been checked, and is only dropped after that.
 async function copyDb(from, to) {
-  const user = await mysql.adminUser();
+  const login = await mysql.adminArgs();
   const env = { PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', LC_ALL: 'C' };
   // The mysql client obeys commands it finds in its input, so the one that reads customer data never runs as
   // root: it runs as nobody, with a login that exists only for this copy. It needs all privileges because views
@@ -49,7 +49,7 @@ async function copyDb(from, to) {
   const tmp = `cpcopy_${require('crypto').randomBytes(5).toString('hex')}`; const pass = require('crypto').randomBytes(24).toString('base64url');
   await mysql.sql(`CREATE USER ${lit(tmp)}@'localhost' IDENTIFIED BY ${lit(pass)}`);
   await mysql.sql(`GRANT ALL PRIVILEGES ON *.* TO ${lit(tmp)}@'localhost'`);
-  const dump = spawn('mysqldump', ['--protocol=socket', `-u${user}`, '--single-transaction', '--routines', '--triggers', '--events', '--no-tablespaces', '--set-gtid-purged=OFF', '--default-character-set=utf8mb4', '--', from], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const dump = spawn('mysqldump', [...login, '--single-transaction', '--routines', '--triggers', '--events', '--no-tablespaces', '--set-gtid-purged=OFF', '--default-character-set=utf8mb4', '--', from], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   const load = spawn('mysql', ['--no-defaults', '--loose-skip-system-command', '--protocol=socket', '-u', tmp, '--default-character-set=utf8mb4', '--database', to], { uid: 65534, gid: 65534, cwd: '/', env: { ...env, MYSQL_PWD: pass }, stdio: ['pipe', 'ignore', 'pipe'] });
   load.stdin.on('error', () => {});
   dump.stdout.pipe(load.stdin);
@@ -319,7 +319,7 @@ const ops = {
     role: 'root', schema: v.obj({ name: dbS, action: v.oneOf(['check', 'repair', 'optimize', 'analyze']) }), target: (a) => `${a.action} ${a.name}`,
     async handler({ name, action }) {
       await need(); await realDb(name);
-      const r = await run('mysqlcheck', ['--protocol=socket', `-u${await mysql.adminUser()}`, `--${action}`, '--databases', name], { timeout: 580000 });
+      const r = await run('mysqlcheck', [...await mysql.adminArgs(), `--${action}`, '--databases', name], { timeout: 580000 });
       const tables = []; let cur = null;
       for (const l of r.stdout.split('\n')) {
         const m = l.match(/^(\S+\.\S+)(?:\s+(.*))?$/); const n = l.match(/^(note|status|error|warning|info)\s*:\s*(.*)$/i);
