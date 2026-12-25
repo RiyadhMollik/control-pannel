@@ -24,10 +24,14 @@ function prefixPattern(prefix) {
 const AGENT = 'cp_agent';
 let user = 'root';
 // Queries go in on stdin: arguments (and so new passwords) would be visible to every user in the process list.
-const client = (u, query) => run('mysql', ['--protocol=socket', `-u${u}`, '--batch', '--skip-column-names'], { timeout: 60000, input: query });
+// With a database profile the socket leads to another server (ops/sqlprofile) and the login comes from a root-only file.
+const REMOTE = '/var/lib/cp/mysql-remote.cnf';
+const isRemote = () => require('fs').existsSync(REMOTE);
+const loginArgs = (u) => (isRemote() ? [`--defaults-extra-file=${REMOTE}`, '--protocol=socket'] : ['--protocol=socket', `-u${u}`]);
+const client = (u, query) => run('mysql', [...loginArgs(u), '--batch', '--skip-column-names'], { timeout: 60000, input: query });
 async function exec(query) {
   const r = await client(user, query);
-  if (r.ok || !/^ERROR (1045|1698) .*Access denied/m.test(r.stderr)) return r;
+  if (r.ok || isRemote() || !/^ERROR (1045|1698) .*Access denied/m.test(r.stderr)) return r;
   const other = user === 'root' ? AGENT : 'root';
   const again = await client(other, query);
   if (!again.ok && /^ERROR (1045|1698) .*Access denied/m.test(again.stderr)) return r;
@@ -35,7 +39,7 @@ async function exec(query) {
   return again;
 }
 // The login that works right now, for mysqldump and mysqlcheck.
-async function adminUser() { await exec('SELECT 1'); return user; }
+async function adminArgs() { await exec('SELECT 1'); return loginArgs(user); }
 // Creates (or repairs) the agent's own login and proves that it works.
 async function ensureAgent() {
   await sql(`CREATE USER IF NOT EXISTS '${AGENT}'@'localhost' IDENTIFIED WITH auth_socket AS 'root'`);
@@ -58,4 +62,4 @@ async function sql(query, { allowFail = false } = {}) {
 }
 async function available() { return (await sql('SELECT 1', { allowFail: true })) !== null; }
 
-module.exports = { sql, lit, ident, prefixPattern, available, adminUser, ensureAgent, AGENT };
+module.exports = { sql, lit, ident, prefixPattern, available, adminArgs, isRemote, REMOTE, ensureAgent, AGENT };

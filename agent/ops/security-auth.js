@@ -35,9 +35,9 @@ function checkFeature(ctx, id) {
 // ---------------------------------------------------------------- API tokens
 // A token can never do these, whatever its scope says: change how logins and tokens work, open other sessions,
 // or give itself lasting root access (SSH keys, sudo, firewall, root password, terminals, hooks run as root).
-const NEVER = [/^(auth|twofactor|apitokens|secpolicy)\./, /^(rootssh|sudousers|sshauth|hostaccess|ssh|terminal|term|hooks?|devel|shell)\./,
+const NEVER = [/^(auth|twofactor|apitokens|secpolicy|extlogin|secquestions)\./, /^(rootssh|sudousers|sshauth|hostaccess|ssh|terminal|term|hooks?|devel|shell)\./,
   /root_?pass/i, /sso|pmaSession|pmaEnd/i, /^webmail\./, /^settings\.setSecurity$/,
-  /^resellers\.(save|setPrivileges)$/, /^conf\.setApacheInclude$/, /^php\.saveServerIni$/]; // new admin logins; free-form Apache and PHP configuration read as root
+  /^resellers\.(save|setPrivileges)$/, /^conf\.setApacheInclude$/, /^php\.saveServerIni$/, /^offsite\.save$/, /^panelupdate\.(run|setBranch)$/, /^plugins\.install$/, /^configcluster\./, /^sqlprofile\./, /^dnscluster\.link$/]; // new admin logins; free-form Apache and PHP configuration read as root
 const never = (op) => NEVER.some((re) => re.test(op));
 const allOps = () => require('../cpd').OPS;
 function usableBy(def, actor) {
@@ -230,7 +230,7 @@ const ops = {
   },
   'secpolicy.set': {
     role: 'root',
-    schema: v.obj({ passwordDays: v.int({ min: 0, max: 3650 }), passwordAdmins: v.bool(), passwordAccounts: v.bool(), twoFactorAdmins: v.bool(), twoFactorAccounts: v.bool() }),
+    schema: v.obj({ passwordDays: v.int({ min: 0, max: 3650 }), passwordAdmins: v.bool(), passwordAccounts: v.bool(), twoFactorAdmins: v.bool(), twoFactorAccounts: v.bool(), questionsAdmins: v.optional(v.bool(), false), questionsAccounts: v.optional(v.bool(), false) }),
     handler(args, { store }) {
       // Start counting now for logins whose current password was never seen.
       const before = store.setting('security_policy', {});
@@ -241,4 +241,4 @@ const ops = {
   },
 };
 
-module.exports = { ops, schema };
+module.exports = { ops, schema, never };

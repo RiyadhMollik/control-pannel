@@ -20,7 +20,9 @@ async function overview(store) {
   if (!list.some((x) => x.ip === shared)) list.push({ ip: shared, prefix: null, iface: null, family: net.isIP(shared), external: true });
   return list.map((a) => {
     const sites = store.all('SELECT username, domain FROM accounts WHERE ip = ? ORDER BY domain', a.ip);
-    const why = primary.has(a.ip) ? 'Primary address' : a.ip === shared ? 'Shared address of the server' : !added.has(a.ip) ? 'Set in the system\'s own network configuration' : sites.length ? `Used by ${sites.length} account(s)` : null;
+    const six = store.all('SELECT a.username, a.domain FROM account_ipv6 i JOIN accounts a ON a.username = i.account WHERE i.ip = ? ORDER BY a.domain', a.ip); sites.push(...six);
+    const resellers = store.all('SELECT username FROM reseller_ips WHERE ip = ?', a.ip).map((r) => r.username);
+    const why = primary.has(a.ip) ? 'Primary address' : a.ip === shared ? 'Shared address of the server' : !added.has(a.ip) ? 'Set in the system\'s own network configuration' : sites.length ? `Used by ${sites.length} account(s)` : resellers.length ? `Given to the reseller ${resellers.join(', ')}` : null;
     return { ...a, primary: primary.has(a.ip), shared: a.ip === shared, added: added.has(a.ip), reserved: reserved.has(a.ip), reason: reserved.get(a.ip) || '', sites,
       records: store.get("SELECT COUNT(*) n FROM dns_records WHERE type IN ('A','AAAA') AND value = ?", a.ip).n, deletable: !why, why };
   });
@@ -82,8 +84,10 @@ const ops = {
     },
   },
   'ip.changeSite': {
-    role: 'root', schema: v.obj({ username: v.str({ re: v.RE.username }), ip: ipS }), target: (a) => `${a.username} ${a.ip}`,
-    async handler({ username, ip }, { store, httpError }) {
+    role: 'admin', schema: v.obj({ username: v.str({ re: v.RE.username }), ip: ipS }), target: (a) => `${a.username} ${a.ip}`,
+    async handler({ username, ip }, ctx) {
+      const { store, httpError } = ctx; require('./accounts').mine(ctx, username);
+      if (ctx.actor.role !== 'root' && !require('./ipaccess').allowed(store, ctx.actor.name).includes(ip)) throw Object.assign(httpError(403, 'That address is not yours to use'), { field: 'ip' });
       const acct = store.get('SELECT username, ip FROM accounts WHERE username = ?', username);
       if (!acct) throw httpError(404, 'No such account');
       if (!net.isIPv4(ip)) throw Object.assign(httpError(400, 'Choose an IPv4 address'), { field: 'ip' });
@@ -118,4 +122,4 @@ function start({ store }) {
   na.reapply(store).catch((e) => console.error('[cpd] addresses:', e.message));
 }
 
-module.exports = { ops, start, schema: na.schema };
+module.exports = { ops, overview, start, schema: na.schema };

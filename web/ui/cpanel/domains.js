@@ -46,6 +46,7 @@
   }
   function domainActions(r, { manage = true } = {}) {
     const items = [];
+    if (manage && ['main', 'addon'].includes(r.type)) items.push({ label: 'Wildcard', onClick: () => wildcard(r) });
     if (manage && r.type !== 'alias') items.push({ label: 'Manage', icon: 'edit', onClick: () => manageDomain(r) });
     if (r.type !== 'main') items.push({ label: 'Remove', icon: 'trash', cls: 'danger', onClick: () => removeDomain(r) });
     return CP.actions(items);
@@ -55,6 +56,15 @@
       ${r.docroot ? `<p class="small muted">The files in ~${esc(r.docroot)} are kept.</p>` : ''}`, { label: 'Remove', danger: true });
     if (!ok) return;
     try { await rpc('domains.delete', { domain: r.domain }); CP.toast(`Removed ${r.domain}`); CP.route(); } catch (e) { CP.fail(e); }
+  }
+  function wildcard(r) {
+    const body = html(`<form><p>Show one website for every subdomain of ${esc(r.domain)} that does not have its own, such as anything.${esc(r.domain)}.</p>
+      <label class="check f"><input type="checkbox" name="enabled" ${r.wildcard ? 'checked' : ''}> Use *.${esc(r.domain)}</label>
+      <label class="f"><span>Document Root</span><div class="input-group"><span class="addon mono">~</span><input type="text" name="docroot" class="mono" value="${esc(r.wildcard ? r.wildcard.docroot : `/public_html/_wildcard.${r.domain}`)}"></div></label>
+      <p class="small muted">${r.wildcard && r.wildcard.https ? 'HTTPS works for these names.' : `HTTPS needs a wildcard certificate: install one that covers ${esc(r.domain)} and *.${esc(r.domain)} in SSL/TLS. AutoSSL cannot issue these.`}</p></form>`);
+    CP.modal({ title: `Wildcard Subdomains of ${r.domain}`, body, buttons: [{ label: 'Cancel', value: false }, { label: 'Save', cls: 'primary', action: async (b) => {
+      const v = CP.formData(b); const res = await rpc('domains.wildcard', { domain: r.domain, enabled: !!v.enabled, ...(v.enabled ? { docroot: v.docroot } : {}) }); CP.toast('Saved'); notes(res); CP.route();
+    } }] });
   }
   function manageDomain(r) {
     const body = html(`<form>
@@ -76,7 +86,7 @@
     $('.pb', list).append(CP.table({
       search: true,
       columns: [
-        { key: 'domain', label: 'Domain', render: (r) => `<a href="http://${esc(r.domain)}/" target="_blank" rel="noopener">${esc(r.domain)}</a> ${r.type === 'main' ? '<span class="badge">Main domain</span>' : ''}` },
+        { key: 'domain', label: 'Domain', render: (r) => `<a href="http://${esc(r.domain)}/" target="_blank" rel="noopener">${esc(r.domain)}</a> ${r.type === 'main' ? '<span class="badge">Main domain</span>' : ''}${r.wildcard ? ' <span class="badge">*. wildcard</span>' : ''}` },
         { key: 'type', label: 'Type', render: (r) => TYPE[r.type] },
         { key: 'docroot', label: 'Document Root', render: docrootLink },
         { key: 'ssl', label: 'HTTPS', render: (r) => `${sslBadge(r)}${r.forceHttps ? ' <span class="badge">Forced</span>' : ''}` },
@@ -169,7 +179,7 @@
     const d = await rpc('dns.myZones');
     if (!d.available) { root.append(html('<div class="alert warn">The DNS server is not running on this server. Ask your hosting provider.</div>')); return; }
     const types = d.types.filter((x) => x !== 'NS');
-    await CP.zoneEditor(root, { zones: d.zones.map((z) => ({ zone: z })), ops: { records: 'dns.records', add: 'dns.add', edit: 'dns.edit', delete: 'dns.delete' }, types, admin: false });
+    await CP.zoneEditor(root, { zones: d.zones.map((z) => ({ zone: z })), ops: { records: 'dns.records', add: 'dns.add', edit: 'dns.edit', delete: 'dns.delete', sec: 'dns.dnssec' }, types, admin: false });
   };
 
   // ---------------------------------------------------------------- Site Publisher

@@ -121,6 +121,39 @@
     root.append(f, srv.tablePanel(`Available updates${u.pending ? ` (${u.pending.length})` : ''}`, { search: true, empty: u.pending ? 'The system is up to date.' : 'The package manager did not answer.', rows: u.pending || [], columns: [{ key: 'name', label: 'Package', cls: 'mono' }, { key: 'from', label: 'Installed' }, { key: 'to', label: 'Available' }, { key: 'security', label: 'Type', render: (r) => (r.security ? '<span class="badge warn">Security</span>' : 'Update') }] }));
   };
 
+  // ---------- Upgrade to Latest Version ----------
+  CP.views.panel_upgrade = async (root) => {
+    const s = await rpc('panelupdate.status'); const short = (c) => (c ? c.slice(0, 10) : 'unknown');
+    const RESULT = { done: ['ok', 'The last upgrade was installed.'], rolled_back: ['warn', 'The last upgrade did not work, so the old version was put back.'], refused: ['warn', 'The last upgrade was not installed. Nothing was changed.'], failed: ['err', 'The last upgrade failed. See the log.'] };
+    root.append(srv.panel('Installed version', `<dl class="kv"><dt>Version</dt><dd>${esc(s.version)}</dd><dt>Build</dt><dd class="mono">${esc(short(s.commit))}</dd><dt>Follows</dt><dd class="mono">${esc(s.branch)}</dd></dl>`));
+    const out = html('<div class="gap"></div>');
+    const log = (text) => { const p = srv.panel('Log', '<pre class="log"></pre>'); $('pre', p).textContent = text; return p; };
+    const watch = () => {
+      out.innerHTML = ''; const box = html('<div class="alert info"><span class="spinner"></span> Upgrading. Websites and email keep running, with a short pause while services restart. This page continues by itself.</div>'); const l = log(''); out.append(box, l);
+      CP.every(3000, async () => {
+        let x; try { x = await rpc('panelupdate.status'); } catch { return; } // the panel restarts in between
+        $('pre', l).textContent = x.log; if (!x.running) location.reload();
+      });
+    };
+    if (s.running) { root.append(out); watch(); return; }
+    if (s.last && RESULT[s.last.state]) out.append(html(`<div class="alert ${RESULT[s.last.state][0]}">${esc(CP.date(s.last.time))}: ${RESULT[s.last.state][1]}</div>`));
+    const check = CP.actions([{ label: 'Check for Updates', cls: 'primary', onClick: (e) => srv.act(e, () => rpc('panelupdate.check')).then((r) => {
+      if (!r) return; out.innerHTML = '';
+      const say = { current: ['ok', 'You have the latest version.'], older: ['warn', `The installed version is newer than the one in ${esc(r.branch)}, or not part of it. It cannot be installed over this one.`], new: ['info', 'A new version is available.'], unknown: ['warn', 'It is not known which build is installed, so the differences cannot be shown. The latest changes are listed below.'] }[r.state];
+      out.append(html(`<div class="alert ${say[0]}">${say[1]}</div>`));
+      if (r.state !== 'new' && r.state !== 'unknown') return;
+      out.append(srv.tablePanel(`Changes up to ${short(r.latest)}`, { rows: r.changes, columns: [{ key: 'time', label: 'Date', render: (c) => esc(CP.date(c.time)) }, { key: 'subject', label: 'Change' }, { key: 'id', label: 'Build', cls: 'mono', render: (c) => esc(short(c.id)) }] }),
+        CP.actions([{ label: 'Upgrade Now', cls: 'primary', onClick: async () => {
+          if (!await CP.confirm('Upgrade the panel', `Install build <b>${esc(short(r.latest))}</b>? The installed version and the panel's database are saved first and put back if the new version does not start.${r.state === 'unknown' ? ' <b>It is not known whether this is newer than what is installed.</b>' : ''}`, { label: 'Upgrade' })) return;
+          try { await rpc('panelupdate.run', { commit: r.latest, force: r.state === 'unknown' }); watch(); } catch (er) { CP.fail(er); }
+        } }]));
+    }) }]);
+    root.append(check, out);
+    const f = html('<form></form>'); f.append(srv.panel('Source', `<label class="f"><span>Branch to follow</span><input type="text" class="mono" name="branch" value="${esc(s.branch)}" spellcheck="false"><span class="f-help">Upgrades come from the panel's own GitHub repository. "main" holds the released version.</span></label><div class="btn-row"><button class="btn" type="submit">Save</button></div>`));
+    srv.submit(f, (d) => rpc('panelupdate.setBranch', { branch: d.branch.trim() }), 'Saved'); root.append(f);
+    if (s.log) root.append(log(s.log));
+  };
+
   // ---------- Graceful Server Reboot ----------
   CP.views.system_reboot = async (root) => {
     const i = await rpc('server.rebootInfo');

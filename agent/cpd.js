@@ -54,7 +54,7 @@ function redactValue(v, depth = 0) {
   if (!v || typeof v !== 'object') return v;
   if (depth > 5) return '…';
   if (Array.isArray(v)) return v.map((x) => redactValue(x, depth + 1));
-  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, /pass|secret|token|key|content|data|pem|^current$|^otp$/i.test(k) ? '…' : redactValue(x, depth + 1)]));
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, /pass|secret|token|key|content|data|pem|answer|^current$|^otp$/i.test(k) ? '…' : redactValue(x, depth + 1)]));
 }
 const redact = (args) => JSON.stringify(redactValue(args || {}));
 
@@ -63,6 +63,7 @@ async function dispatch(msg, stream = null) {
   if (!def) throw httpError(404, `Unknown operation ${msg.op}`);
   if (!!def.stream !== !!stream) throw httpError(400, `${msg.op} ${def.stream ? 'needs' : 'cannot use'} a stream connection`);
   if (stream && msg.stream !== def.stream) throw httpError(400, `${msg.op} is a${def.stream === 'in' ? 'n upload' : ' download'} operation`);
+  if (def.internal && msg.actor) throw httpError(404, `Unknown operation ${msg.op}`); // for cp-web itself, never for a logged-in user
   authorize(def, msg.actor);
   const args = validate(def.schema, msg.args || {}, '');
   const actor = msg.actor || null;

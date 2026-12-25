@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Domain Overview</title>
+<style>body { font: 14px/1.5 system-ui, sans-serif; margin: 20px; color: #232a4d; } li { margin: 4px 0; }</style></head>
+<body><h2>Your domains</h2><ul id="list"><li>Loading…</li></ul>
+<script>
+// Asks the panel to run an operation. Only the ones named in plugin.json are allowed.
+let last = 0; const waiting = new Map();
+addEventListener('message', (e) => { if (e.source !== parent || e.data.type !== 'answer') return; const w = waiting.get(e.data.id); waiting.delete(e.data.id); if (w) { if (e.data.error) w[1](new Error(e.data.error)); else w[0](e.data.result); } });
+const call = (operation, args) => new Promise((ok, bad) => { waiting.set(++last, [ok, bad]); parent.postMessage({ type: 'call', id: last, operation, args }, '*'); });
+const show = (rows) => { document.getElementById('list').replaceChildren(...rows.map((t) => { const li = document.createElement('li'); li.textContent = t; return li; })); parent.postMessage({ type: 'height', height: document.documentElement.scrollHeight + 20 }, '*'); };
+call('domains.list', {}).then((r) => show((r.domains || r).map((d) => d.domain)), (e) => show([e.message]));
+</script></body></html>

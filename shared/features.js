@@ -18,7 +18,7 @@
     ['backup', 'Backup', 'files', 'archive', 2, 'download restore'],
     ['backup_wizard', 'Backup Wizard', 'files', 'wand', 2, 'backup restore'],
     ['git', 'Git™ Version Control', 'files', 'git', 2, 'repository clone deploy'],
-    ['web_disk', 'Web Disk', 'files', 'plug', 7, 'webdav mount drive'],
+    ['web_disk', 'Web Disk', 'files', 'plug', 7, 'webdav mount drive', true],
     ['file_restoration', 'File and Directory Restoration', 'files', 'archive', 7, 'restore backup single file'],
 
     ['phpmyadmin', 'phpMyAdmin', 'databases', 'db-admin', 2, 'sql tables'],
@@ -47,6 +47,7 @@
     ['spam_filters', 'Spam Filters', 'email', 'spam', 4, 'spamassassin'],
     ['email_disk_usage', 'Email Disk Usage', 'email', 'mail-disk', 4, 'mailbox size'],
     ['webmail', 'Webmail', 'email', 'webmail', 4, 'roundcube read'],
+    ['calendars_contacts', 'Calendars and Contacts', 'email', 'users', 7, 'caldav carddav address book phone', true],
     ['mailing_lists', 'Mailing Lists', 'email', 'users', 7, 'list subscribers'],
     ['email_encryption', 'Encryption', 'email', 'lock', 7, 'gpg pgp keys'],
     ['boxtrapper', 'BoxTrapper', 'email', 'shield-mail', 7, 'challenge verify spam'],
@@ -74,6 +75,8 @@
     ['site_software', 'Site Software', 'software', 'apps', 6, 'wordpress install'],
     ['nodejs_app', 'Setup Node.js App', 'software', 'nodejs', 6, 'node express'],
     ['python_app', 'Setup Python App', 'software', 'python', 6, 'django flask'],
+    ['perl_modules', 'Perl Modules', 'software', 'terminal', 7, 'cpan perl'],
+    ['pear_packages', 'PHP PEAR Packages', 'software', 'php', 7, 'pear php'],
     ['optimize', 'Optimize Website', 'software', 'speed', 6, 'gzip compress'],
 
     ['terminal', 'Terminal', 'advanced', 'terminal', 6, 'shell ssh console'],
@@ -88,6 +91,7 @@
     ['password_security', 'Password & Security', 'preferences', 'password', 1, 'change password'],
     ['contact_info', 'Contact Information', 'preferences', 'contact', 1, 'email notifications'],
     ['change_style', 'Change Style', 'preferences', 'style', 1, 'theme dark light'],
+    ['change_language', 'Change Language', 'preferences', 'globe', 7, 'language translation locale', true],
     ['user_manager', 'User Manager', 'preferences', 'users', 6, 'sub accounts'],
   ];
 
@@ -102,6 +106,7 @@
       ['root_password', 'Change Root Password', 7, 'panel admin password', true],
       ['server_cron', 'Configure Cron Jobs', 7, 'panel maintenance schedule', true],
       ['quota_setup', 'Initial Quota Setup', 7, 'filesystem quota', true],
+      ['panel_upgrade', 'Upgrade to Latest Version', 7, 'update panel new version', true],
       ['update_preferences', 'Update Preferences', 7, 'automatic updates', true],
     ]],
     ['Networking Setup', [
@@ -117,11 +122,13 @@
       ['log_rotation', 'Log Rotation Configuration', 7, 'logrotate', true],
     ]],
     ['System Reboot', [
+      ['force_reboot', 'Forceful Server Reboot', 7, 'restart server hard', true],
       ['system_reboot', 'Graceful Server Reboot', 7, 'restart server', true],
     ]],
     ['Server Status', [
       ['server_status', 'Service Status', 0, 'services health', false],
       ['server_info', 'Server Information', 0, 'cpu memory disk', false],
+      ['server_monitor', 'Server Monitoring', 7, 'charts history cpu memory network', true],
       ['process_manager', 'Process Manager', 1, 'kill ps', true],
       ['apache_status', 'Apache Status', 7, 'server-status requests', true],
       ['daily_process_log', 'Daily Process Log', 7, 'cpu memory by user', true],
@@ -148,7 +155,7 @@
       ['quota_modification', 'Quota Modification', 1, 'disk limit', false],
       ['suspend_account', 'Manage Account Suspension', 1, 'suspend unsuspend', false],
       ['terminate_account', 'Terminate an Account', 1, 'delete remove', false],
-      ['change_site_ip', 'Change Site’s IP Address', 7, 'ip', true],
+      ['change_site_ip', 'Change Site’s IP Address', 7, 'ip', false],
       ['email_all_users', 'Email All Users', 7, 'announcement message', true],
       ['force_password_change', 'Force Password Change', 7, 'expire password', false],
       ['limit_bandwidth', 'Limit Bandwidth Usage', 7, 'bandwidth quota', false],
@@ -156,6 +163,7 @@
       ['shell_access', 'Manage Shell Access', 7, 'ssh jail', true],
       ['log_download', 'Raw Log Download', 7, 'apache nginx access log', false],
       ['unsuspend_bandwidth', 'Unsuspend Bandwidth Exceeders', 7, 'bandwidth', false],
+      ['account_disks', 'Move Accounts to Another Disk', 7, 'rearrange home partition', true],
       ['web_templates', 'Web Template Editor', 7, 'default suspended page skel', true],
     ]],
     ['Transfers', [
@@ -175,11 +183,15 @@
       ['add_reseller', 'Add Reseller', 1, 'reseller create', true],
       ['change_owner', 'Change Ownership of an Account', 7, 'reseller owner', true],
       ['reseller_privileges', 'Edit Reseller Nameservers and Privileges', 7, 'acl limits', true],
+      ['reseller_ips', 'Manage Reseller’s IP Addresses', 7, 'shared ip delegation', true],
+      ['reseller_reset', 'Reset Resellers', 7, 'reseller default', true],
       ['email_resellers', 'Email All Resellers', 7, 'announcement', true],
       ['reseller_accounts', 'Show Reseller Accounts', 7, 'list', true],
       ['reseller_usage', 'View Reseller Usage and Manage Account Status', 7, 'usage suspend', false],
     ]],
     ['DNS Functions', [
+      ['dns_cluster', 'DNS Cluster', 7, 'nameserver secondary slave replicate', true],
+      ['config_cluster', 'Configuration Cluster', 7, 'servers sync settings', true],
       ['dns_zone_manager', 'DNS Zone Manager', 3, 'zone records', false],
       ['add_dns_zone', 'Add a DNS Zone', 3, 'zone', false],
       ['delete_dns_zone', 'Delete a DNS Zone', 3, 'zone', false],
@@ -212,7 +224,9 @@
     ['IP Functions', [
       ['ip_list', 'Show or Delete Current IP Addresses', 7, 'ipv4 ipv6', true],
       ['ip_add', 'Add a New IP Address', 7, 'range', true],
+      ['ip_migration', 'IP Migration Wizard', 7, 'change server address move', true],
       ['ip_usage', 'Show IP Address Usage', 7, 'which site', true],
+      ['ipv6_sites', 'Assign IPv6 Address', 7, 'ipv6 ranges aaaa', true],
       ['ip_reserved', 'Show/Edit Reserved IPs', 7, 'reserve', true],
     ]],
     ['Email', [
@@ -221,6 +235,7 @@
       ['mail_config', 'Mail Configuration', 4, 'smtp limits', true],
       ['mail_troubleshooter', 'Mail Troubleshooter', 7, 'trace route address', true],
       ['mail_deliverability_whm', 'Email Deliverability', 7, 'spf dkim ptr', false],
+      ['mailbox_conversion', 'Mailbox Conversion', 7, 'maildir mdbox inodes', true],
       ['mail_country_filter', 'Filter Incoming Emails by Country', 7, 'block geo', true],
       ['mail_domain_filter', 'Filter Incoming Emails by Domain', 7, 'block sender', true],
       ['greylisting', 'Greylisting', 7, 'spam defer', true],
@@ -241,6 +256,9 @@
       ['multiphp_manager', 'MultiPHP Manager', 6, 'php version', true],
       ['multiphp_ini', 'MultiPHP INI Editor', 6, 'php.ini', true],
       ['apache_modules', 'Apache and PHP Modules', 7, 'easyapache extensions', true],
+      ['module_installers', 'Module Installers', 7, 'perl cpan pear php extension', true],
+      ['database_profiles', 'Manage Database Profiles', 7, 'remote mysql server', true],
+      ['mysql_upgrade', 'MySQL® Version Upgrade', 7, 'database 8.4 mariadb', true],
       ['distro_packages', 'Install Distro Packages', 7, 'apt', true],
       ['system_update', 'System Update', 7, 'apt upgrade security', true],
       ['nginx_manager', 'NGINX® Manager', 7, 'cache proxy', true],
@@ -251,6 +269,7 @@
       ['password_strength', 'Password Strength Configuration', 1, 'password rules', true],
       ['modsecurity_whm', 'ModSecurity® Configuration', 5, 'waf', true],
       ['clamav', 'ClamAV Scanner', 5, 'virus', true],
+      ['external_auth', 'Manage External Authentications', 7, 'openid sso google microsoft login', true],
       ['two_factor_whm', 'Two-Factor Authentication', 5, '2fa', false],
       ['audit_log', 'Audit Log', 0, 'history who', true],
       ['security_advisor', 'Security Advisor', 7, 'audit recommendations', true],
@@ -261,6 +280,7 @@
       ['sudo_users', 'Manage Sudo Group Users', 7, 'wheel', true],
       ['fork_bomb', 'Shell Fork Bomb Protection', 7, 'ulimit limits', true],
       ['ssh_password_auth', 'SSH Password Authorization Tweak', 7, 'sshd_config', true],
+      ['modsec_vendors', 'ModSecurity® Vendors', 7, 'waf rules owasp', true],
       ['modsec_tools', 'ModSecurity® Tools', 7, 'rules hits', true],
     ]],
     ['Backup', [
@@ -274,7 +294,10 @@
       ['system_mail_prefs', 'Edit System Mail Preferences', 7, 'root nobody forward', true],
     ]],
     ['Themes', [
+      ['manage_plugins', 'Manage Plugins', 7, 'addon extension', true],
+      ['panel_themes', 'Themes', 7, 'colours dark style', true],
       ['customization', 'Customization', 7, 'login page logo news', true],
+      ['languages', 'Languages', 7, 'locale translation language', true],
       ['panel_news', 'Modify Panel News', 7, 'announcement', true],
       ['panel_changelog', 'Change Log', 7, 'version', true],
     ]],

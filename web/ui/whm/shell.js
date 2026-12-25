@@ -10,9 +10,11 @@
   const rootDisk = (o) => o.disks.find((d) => d.mount === '/') || o.disks[0] || { used: 0, size: 0 };
   const catHref = (name) => `#/category?${new URLSearchParams({ name })}`;
 
-  CP.whmShell = (session) => {
+  CP.whmShell = async (session) => {
     const { branding, actor } = session;
     const cats = items(actor);
+    const [extra] = await Promise.all([CP.pluginTools(), CP.rpc('themes.list').then((d) => CP.applyTheme(d.current)).catch(() => {})]);
+    if (extra.length) cats.push({ category: 'Plugins', items: extra });
     const tools = cats.flatMap((c) => c.items.map((i) => ({ ...i, cat: c.category, sub: c.category, icon: CP.whmIcon(i.id, c.category) })));
     const byId = Object.fromEntries(tools.map((t) => [t.id, t]));
     CP.whmTools = tools;
@@ -92,6 +94,7 @@
         byId.root_password && CP.views.root_password && { label: 'Change Password', icon: 'password', href: '#/root_password' },
         byId.two_factor_whm && CP.views.two_factor_whm && { label: 'Two-Factor Authentication', icon: 'key-2fa', href: '#/two_factor_whm' },
         byId.audit_log && { label: 'Audit Log', icon: 'history', href: '#/audit_log' },
+        { label: 'Change Language', icon: 'globe', onClick: CP.lang.choose },
         { label: 'Log Out', icon: 'logout', onClick: CP.logout },
       ].filter(Boolean),
     });

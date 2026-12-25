@@ -11,7 +11,7 @@
 
   // ---------------------------------------------------------------- Two-factor
   CP.views.two_factor_whm = async (root) => {
-    await CP.twoFactorPanel(root);
+    await CP.twoFactorPanel(root); await CP.externalLogins(root); await CP.questionsForm(root, CP.reload);
     const u = await rpc('twofactor.users');
     const table = (rows, kind) => CP.table({ rows, search: true, searchKeys: ['username', 'domain'], columns: [{ key: 'username', label: 'User' }, kind === 'account' ? { key: 'domain', label: 'Domain' } : { key: 'role', label: 'Role' }, { key: 'enabled', label: 'Two-Factor', render: (r) => badge(r.enabled) },
       { key: 'x', label: '', sort: false, cls: 'actions', render: (r) => CP.actions([r.enabled && { label: 'Reset', cls: 'danger', onClick: (e) => danger(e.currentTarget, 'Reset Two-Factor', `<b>${esc(r.username)}</b> can then log in with only the password. Do this only after you are sure who is asking.`, 'Reset', () => rpc('twofactor.reset', { kind, username: r.username }), 'Two-factor authentication was reset') }]) }] });
@@ -33,6 +33,7 @@
     const f = form('Policies', `<label class="f"><span>Maximum Password Age (days)</span><input type="number" name="passwordDays" min="0" max="3650" value="${p.passwordDays}"><span class="f-help">0 turns this off. The age of existing passwords is counted from the first login after you turn it on.</span></label>
       <div class="f"><span class="f-label">Password Age Applies To</span>${c('passwordAdmins', 'Admin and reseller logins')}${c('passwordAccounts', 'Hosting accounts')}</div>
       <div class="f"><span class="f-label">Require Two-Factor Authentication For</span>${c('twoFactorAdmins', 'Admin and reseller logins')}${c('twoFactorAccounts', 'Hosting accounts')}</div>
+      <div class="f"><span class="f-label">Ask a Security Question at Logins From New Addresses For</span>${c('questionsAdmins', 'Admin and reseller logins')}${c('questionsAccounts', 'Hosting accounts')}</div>
       <p class="small muted">Minimum strength is set under <a href="#/password_strength">Password Strength Configuration</a>.</p>`);
     CP.submit(f, async (d) => { await rpc('secpolicy.set', d); CP.toast('Policies saved'); });
     root.append(f);

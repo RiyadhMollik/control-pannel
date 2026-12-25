@@ -10,7 +10,7 @@ const PATH = '/usr/local/bin:/usr/bin:/bin';
 const unitName = (kind) => `cp-${kind}-${crypto.randomBytes(8).toString('hex')}`;
 
 // account null = root (admin terminal only).
-function args(account, unit, argv, { cwd, env = {}, props = {}, memoryMb = 1024, tasks = 200 } = {}) {
+function args(account, unit, argv, { cwd, env = {}, props = {}, memoryMb = 1024, tasks = 200, jail = false } = {}) {
   const out = ['--quiet', '--pipe', '--wait', '--collect', `--unit=${unit}`, '--property=KillMode=control-group', '--property=TimeoutStopSec=5'];
   const e = { LANG: 'C.UTF-8', ...env };
   if (account) {
@@ -18,7 +18,8 @@ function args(account, unit, argv, { cwd, env = {}, props = {}, memoryMb = 1024,
     if (!id || id.uid < 1000) throw Object.assign(new Error('No such account'), { status: 404 });
     const home = linux.homeOf(account);
     out.push(`--uid=${id.uid}`, `--gid=${id.gid}`, `--working-directory=${cwd || home}`,
-      '--property=NoNewPrivileges=yes', '--property=CapabilityBoundingSet=', '--property=RestrictSUIDSGID=yes', '--property=UMask=0022',
+      // The jail is built by bwrap, which is setuid root and then takes these rights away itself.
+      ...(jail ? [] : ['--property=NoNewPrivileges=yes', '--property=CapabilityBoundingSet=', '--property=RestrictSUIDSGID=yes']), '--property=UMask=0022',
       `--property=MemoryMax=${memoryMb}M`, `--property=MemorySwapMax=0`, `--property=TasksMax=${tasks}`, '--property=CPUQuota=100%');
     Object.assign(e, { HOME: home, USER: account, LOGNAME: account, PATH, ...env });
   } else {

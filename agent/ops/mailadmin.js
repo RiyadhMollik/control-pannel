@@ -28,13 +28,14 @@ const installed = (ctx) => { if (!mail.available()) throw ctx.httpError(503, 'Th
 // signed-in users and this server itself are accepted before them.
 const TOKENS = { senders: `check_sender_access hash:${SENDERS}`, grey: `check_policy_service { inet:127.0.0.1:${GREY_PORT}, timeout=10s, default_action=DUNNO }` };
 async function applySmtpd(store) {
+  const geo = require('./mailgeo');
   const key = 'smtpd_recipient_restrictions';
   const old = (await must('postconf', ['-h', key])).stdout.trim();
-  let base = old; for (const t of Object.values(TOKENS)) base = base.split(t).join('');
+  let base = old; for (const t of [...Object.values(TOKENS), geo.token]) base = base.split(t).join('');
   base = base.split(',').map((x) => x.trim()).filter(Boolean).join(',');
   // Without this rule in front, a later "accept" could turn the server into an open relay.
   if (!/reject_unauth_destination/.test(base)) throw Object.assign(new Error('The Postfix recipient rules were changed by hand (reject_unauth_destination is missing), so nothing was added'), { status: 409 });
-  const want = [base, ...(store.setting('mail_blocked_domains', []).length ? [TOKENS.senders] : []), ...(greyConf(store).enabled ? [TOKENS.grey] : [])].join(',');
+  const want = [base, ...(store.setting('mail_blocked_domains', []).length ? [TOKENS.senders] : []), ...(geo.on(store) ? [geo.token] : []), ...(greyConf(store).enabled ? [TOKENS.grey] : [])].join(',');
   if (want === old) return;
   await must('postconf', ['-e', `${key}=${want}`]);
   const chk = await run('postfix', ['check']);
@@ -323,4 +324,4 @@ function start({ store }) {
   (async () => { await writeSenders(store); await applySmtpd(store); })().catch((e) => console.error('[cpd] mail filters:', e.message));
   setInterval(() => { try { cleanGrey(store); } catch { /* next hour */ } }, 3600000).unref();
 }
-module.exports = { ops, schema, start };
+module.exports = { ops, schema, start, applySmtpd };

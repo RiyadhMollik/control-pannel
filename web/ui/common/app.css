@@ -49,7 +49,7 @@ svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-widt
 label.f { display: block; margin-bottom: 14px; }
 label.f > span, .f-label { display: block; font-weight: 600; font-size: 13px; margin-bottom: 5px; }
 .f-help { display: block; color: var(--muted); font-size: 12px; margin-top: 4px; font-weight: 400; }
-input[type=text], input[type=password], input[type=email], input[type=number], input[type=search], select, textarea {
+input[type=text], input[type=url], input[type=password], input[type=email], input[type=number], input[type=search], select, textarea {
   width: 100%; padding: 7px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--panel);
   color: var(--text); font: inherit; outline: none; transition: border-color .15s, box-shadow .15s; }
 input:focus, select:focus, textarea:focus { border-color: var(--link); box-shadow: 0 0 0 3px rgba(31, 111, 229, .25); }
@@ -492,3 +492,8 @@ table.t tr.detail > td, table.t tr.detail:hover > td { background: var(--panel-h
 .t-wrap { position: relative; }
 .acct-detail div > form + form { margin-top: 16px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.login-lang { position: fixed; top: 14px; right: 14px; width: auto; }
+.gap { margin-top: 16px; }
+.login-ext { display: grid; gap: 8px; margin-top: 16px; }
+.login-ext .btn { justify-content: center; }
+.plugin-frame { width: 100%; height: 560px; border: 1px solid var(--border); border-radius: var(--radius); background: #fff; }

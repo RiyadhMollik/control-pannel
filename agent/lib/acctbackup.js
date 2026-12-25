@@ -38,7 +38,7 @@ function pipeProcess(cmd, args, { stdin, stdout, env, uid, gid } = {}) {
 // Streams a database dump (plain SQL) into `out`.
 async function dumpDatabase(db, out) {
   if (!/^[a-z0-9_]{1,64}$/.test(db)) throw Object.assign(new Error('Invalid database'), { status: 400 });
-  return pipeProcess('mysqldump', ['--protocol=socket', `-u${await mysql.adminUser()}`, '--single-transaction', '--routines', '--triggers', '--events',
+  return pipeProcess('mysqldump', [...await mysql.adminArgs(), '--single-transaction', '--routines', '--triggers', '--events',
     '--default-character-set=utf8mb4', '--no-tablespaces', '--', db], { stdout: out });
 }
 
@@ -132,7 +132,11 @@ async function describe(store, account) {
   return {
     format: 1, created: Date.now(), account: a, systemPassword: linux.passwordHash(account),
     domains: store.all('SELECT * FROM domains WHERE account = ?', account),
+    wildcards: store.all('SELECT parent, docroot FROM wildcards WHERE account = ?', account),
     ftp: store.all('SELECT * FROM ftp_accounts WHERE account = ?', account),
+    dnssec: require('../ops/dnssec').exportKeys(store, account),
+    calendars: await require('../ops/calendar').exportAll(store, account).catch(() => []),
+    webdisk: store.all('SELECT login, dir, readonly, enabled, hash, created FROM webdisk_accounts WHERE account = ?', account),
     git: store.all('SELECT * FROM git_repos WHERE account = ?', account),
     remoteMysql: store.all('SELECT * FROM remote_mysql WHERE account = ?', account),
     dnsZones: store.all('SELECT zone FROM dns_zones WHERE account = ?', account).map(({ zone }) => ({ zone, records: store.all('SELECT name, ttl, type, value FROM dns_records WHERE zone = ?', zone) })),

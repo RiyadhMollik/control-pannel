@@ -22,6 +22,19 @@
       const v = CP.formData(b); await save({ zone, name: v.name.trim() || '@', ttl: Number(v.ttl) || undefined, type: v.type, value: v.value });
     } }] });
   }
+  // DNSSEC: on, off, and the record to enter at the registrar.
+  async function dnssec(zone, op) {
+    const body = html('<div><div class="loading"><span class="spinner"></span></div></div>');
+    const draw = async () => {
+      let s; try { s = await rpc(op, { zone }); } catch (e) { body.innerHTML = `<div class="alert err">${esc(e.message)}</div>`; return; } body.innerHTML = '';
+      const go = (what, done) => async (e) => { try { await CP.busy(e.currentTarget, () => rpc(op + what, { zone })); CP.toast(done); await draw(); } catch (er) { CP.fail(er); } };
+      if (!s.enabled) { body.append(html(`<p>DNSSEC signs the DNS answers for <b>${esc(zone)}</b>, so nobody can fake them. After switching it on, you enter one record at the company where the domain is registered.</p><p class="small muted">Only use it when this server is the domain's nameserver.</p>`.replace(/^(.*)$/s, '<div>$1</div>')), CP.actions([{ label: 'Switch On', cls: 'primary', onClick: go('On', 'DNSSEC is on') }])); return; }
+      const say = { ok: ['ok', 'DNSSEC is active: the registrar has the right DS record.'], missing: ['warn', 'One step is left: enter this DS record at the company where the domain is registered.'], wrong: ['err', 'The registrar has a DS record that does not fit. The domain may not work for many visitors. Replace it with this one.'], unknown: ['info', 'The registrar\'s record could not be checked just now.'] }[s.parent];
+      body.append(html(`<div class="alert ${say[0]}">${say[1]}</div>`)); for (const k of s.keys) body.append(html(`<dl class="kv"><dt>Key tag</dt><dd class="mono">${k.tag}</dd><dt>Algorithm</dt><dd class="mono">${k.algorithm}${k.algorithm === 13 ? ' (ECDSA P-256 SHA-256)' : ''}</dd><dt>Digest type</dt><dd class="mono">${k.digestType} (SHA-256)</dd><dt>Digest</dt><dd class="mono wrap">${esc(k.digest)}</dd><dt>Public key</dt><dd class="mono small wrap">${esc(k.publicKey)}</dd></dl>`));
+      body.append(html('<p class="small muted">To switch DNSSEC off, or before moving to other nameservers, remove the DS record at the registrar first and wait a day.</p>'), CP.actions([{ label: 'Switch Off', cls: 'danger', onClick: go('Off', 'DNSSEC is off') }]));
+    };
+    draw(); return CP.modal({ title: `DNSSEC: ${zone}`, body, wide: true, buttons: [{ label: 'Close', value: true }] });
+  }
   CP.zoneEditor = async (root, { zones, ops, types, admin }) => {
     const quick = async (zone, type) => {
       const ok = await recordDialog(zone, types, { name: '', ttl: '', type, value: type === 'MX' ? '10 ' : '' }, (a) => rpc(ops.add, a));
@@ -36,6 +49,7 @@
           { key: 'zone', label: 'Domain', render: (r) => `<b>${esc(r.zone)}</b>${r.account !== undefined ? ` <span class="small muted">${r.account ? esc(r.account) : 'no account'}</span>` : ''}` },
           { key: 'a', label: 'Actions', sort: false, render: (r) => CP.actions([
             { label: '+ A Record', onClick: () => quick(r.zone, 'A') }, { label: '+ CNAME Record', onClick: () => quick(r.zone, 'CNAME') }, { label: '+ MX Record', onClick: () => quick(r.zone, 'MX') },
+            ...(ops.sec ? [{ label: 'DNSSEC', onClick: () => dnssec(r.zone, ops.sec) }] : []),
             { label: 'Manage', icon: 'edit', cls: 'primary', onClick: () => CP.go(CP.parseHash().id, { zone: r.zone }) },
           ]) },
         ],

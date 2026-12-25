@@ -15,6 +15,35 @@
     $('select', box).onchange = show; await show();
   };
 
+  // ---------- Web Disk ----------
+  CP.views.web_disk = async (root) => {
+    const d = await rpc('webdisk.list'); const host = /^(localhost|127\.)/.test(location.hostname) ? d.host : location.hostname; const url = `https://${host}:${d.port}/`;
+    root.append(html('<p class="lead">Open a folder of your account as a network drive in Windows, macOS, Linux or a phone app. Each Web Disk login sees only its own folder.</p>'));
+    const add = html(`<form class="panel"><div class="ph">Create a Web Disk Account</div><div class="pb">
+      <label class="f"><span>Log In</span><div class="input-group"><input type="text" name="user" autocomplete="off" spellcheck="false"><span class="addon">@</span><select name="domain">${d.domains.map((x) => `<option>${esc(x)}</option>`).join('')}</select></div></label>
+      <div class="pw"></div>
+      <label class="f"><span>Directory</span><div class="input-group"><span class="addon mono">~</span><input type="text" name="dir" class="mono" value="/public_html"></div><span class="f-help">Use / for your whole home directory, including your email and private files.</span></label>
+      <label class="f"><span>Permissions</span><select name="mode"><option value="rw">Read and write</option><option value="ro">Read only</option></select></label>
+      <div class="btn-row"><button class="btn primary" type="submit">Create</button></div></div></form>`);
+    $('.pw', add).append(CP.passwordField('password', 'Password'));
+    add.onsubmit = async (e) => {
+      e.preventDefault(); CP.clearErrors(add); const f = CP.formData(add);
+      try { CP.checkConfirm(add); const r = await CP.busy($('.btn.primary', add), () => rpc('webdisk.create', { user: f.user, domain: f.domain, password: f.password, dir: f.dir, readonly: f.mode === 'ro' })); CP.toast(`Created ${r.login}`); CP.route(); } catch (er) { CP.showError(add, er); }
+    };
+    const change = async (r, a, done) => { try { await rpc('webdisk.update', { login: r.login, ...a }); CP.toast(done); CP.route(); } catch (er) { CP.fail(er); } };
+    const password = (r) => { const body = html('<div></div>'); body.append(CP.passwordField('password', 'New Password')); CP.modal({ title: `Change Password: ${r.login}`, body, buttons: [{ label: 'Cancel', value: false }, { label: 'Change Password', cls: 'primary', action: async (b) => { CP.checkConfirm(b); await rpc('webdisk.update', { login: r.login, password: CP.formData(b).password }); CP.toast('Password changed'); } }] }); };
+    const connect = (r) => CP.modal({ title: 'Connect to Web Disk', wide: true, buttons: [{ label: 'Close', value: true }], body: html(`<div><dl class="kv"><dt>Address</dt><dd class="mono">${esc(url)}</dd><dt>User name</dt><dd class="mono">${esc(r.login)}</dd><dt>Password</dt><dd>The password of this Web Disk account</dd></dl>
+      <p><b>Windows:</b> in File Explorer, right-click This PC, choose Map network drive and enter the address.</p><p><b>macOS:</b> in Finder, choose Go, Connect to Server and enter the address.</p><p><b>Linux:</b> in the file manager, choose Other Locations and enter <span class="mono">${esc(url.replace('https', 'davs'))}</span></p><p><b>Phone:</b> use any file app that supports WebDAV.</p>
+      <p class="small muted">Windows needs a trusted certificate on this server. Without one it refuses to connect. By default, Windows opens files up to about 50 MB.</p></div>`) });
+    const list = html('<div class="panel"><div class="ph">Web Disk Accounts</div><div class="pb"></div></div>');
+    $('.pb', list).append(CP.table({ search: true, empty: 'There are no Web Disk accounts yet.', rows: d.accounts, columns: [
+      { key: 'login', label: 'Log In', render: (r) => `${esc(r.login)}${r.enabled ? '' : ' <span class="badge">Disabled</span>'}` }, { key: 'dir', label: 'Directory', render: (r) => `<span class="mono">~${esc(r.dir)}</span>` }, { key: 'readonly', label: 'Permissions', render: (r) => (r.readonly ? 'Read only' : 'Read and write') },
+      { key: 'a', label: 'Actions', sort: false, render: (r) => CP.actions([{ label: 'Connect', icon: 'info', onClick: () => connect(r) }, { label: 'Change Password', icon: 'key-2fa', onClick: () => password(r) },
+        { label: r.readonly ? 'Allow Writing' : 'Make Read Only', onClick: () => change(r, { readonly: !r.readonly }, 'Saved') }, { label: r.enabled ? 'Disable' : 'Enable', onClick: () => change(r, { enabled: !r.enabled }, 'Saved') },
+        { label: 'Delete', icon: 'trash', cls: 'danger', onClick: async () => { if (!await CP.confirm('Delete Web Disk Account', `Delete <b>${esc(r.login)}</b>? The files stay.`, { label: 'Delete', danger: true })) return; try { await rpc('webdisk.delete', { login: r.login }); CP.toast('Deleted'); CP.route(); } catch (er) { CP.fail(er); } } }]) }] }));
+    root.append(add, list);
+  };
+
   CP.views.dynamic_dns = async (root) => {
     const d = await rpc('ddns.list');
     root.append(html('<p class="lead">Give a computer with a changing IP address a fixed name. The computer opens a secret link now and then, and the name follows its address.</p>'));

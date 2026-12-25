@@ -172,4 +172,4 @@ async function streamOut(ctx, child, meta) {
   return undefined;
 }
 
-module.exports = { ops, ensureLayout, assertQuota };
+module.exports = { ops, ensureLayout, assertQuota, streamOut };

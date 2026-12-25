@@ -56,9 +56,11 @@ const sync = (ctx, gone) => accountsOps().syncWeb(ctx.store, ctx.actor.name, gon
 const ipOf = (ctx) => acct(ctx).ip || ctx.store.setting('shared_ip', require('./system').primaryIp());
 
 function view(ctx, d) {
-  const cert = ctx.store.get('SELECT source, issuer, not_after FROM ssl_installed WHERE domain = ?', d.domain);
+  const cert = ctx.store.get('SELECT source, issuer, not_after, names FROM ssl_installed WHERE domain = ?', d.domain);
+  const wild = ctx.store.get('SELECT docroot FROM wildcards WHERE parent = ?', d.domain);
   return { domain: d.domain, type: d.type, parent: d.parent, docroot: d.docroot ? relOf(ctx.actor.name, d.docroot) : null,
-    ssl: !!d.ssl, forceHttps: !!d.force_https, cert: cert || null, created: d.created };
+    wildcard: wild ? { docroot: relOf(ctx.actor.name, wild.docroot), https: !!d.ssl && !!cert && JSON.parse(cert.names).includes(`*.${d.domain}`) } : null,
+    ssl: !!d.ssl, forceHttps: !!d.force_https, cert: cert ? { source: cert.source, issuer: cert.issuer, not_after: cert.not_after } : null, created: d.created };
 }
 
 // ---------- .htaccess block writers ----------
@@ -113,7 +115,39 @@ async function writeErrorDocs(ctx, dir) {
 }
 const escHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+const schema = `CREATE TABLE IF NOT EXISTS wildcards (parent TEXT PRIMARY KEY REFERENCES domains(domain) ON DELETE CASCADE ON UPDATE CASCADE,
+  account TEXT NOT NULL REFERENCES accounts(username) ON DELETE CASCADE ON UPDATE CASCADE, docroot TEXT NOT NULL, created INTEGER NOT NULL);`;
+
 const ops = {
+  // Wildcard subdomain: one website for every name under a domain that has no site of its own.
+  'domains.wildcard': {
+    role: 'account',
+    schema: v.obj({ domain: domainS, enabled: v.bool(), docroot: v.optional(relDir) }),
+    target: (a) => `*.${a.domain}`,
+    async handler({ domain, enabled, docroot }, ctx) {
+      needFeature(ctx, 'domains', 'subdomains');
+      const d = mine(ctx, domain); if (d.type !== 'main' && d.type !== 'addon') throw http(ctx, 400, 'Wildcards can only be added to your main or addon domains', 'domain');
+      const old = ctx.store.get('SELECT * FROM wildcards WHERE parent = ?', domain); const notes = [];
+      const put = (w) => { ctx.store.run('DELETE FROM wildcards WHERE parent = ?', domain); if (w) ctx.store.run('INSERT INTO wildcards (parent, account, docroot, created) VALUES (?,?,?,?)', w.parent, w.account, w.docroot, w.created); };
+      if (enabled) {
+        const dr = docrootOf(ctx, docroot || `/public_html/_wildcard.${domain}`);
+        await runAs(ctx.actor.name, 'mkdirp', { path: dr.rel });
+        put({ parent: domain, account: ctx.actor.name, docroot: dr.abs, created: old ? old.created : Date.now() });
+      } else put(null);
+      try { await sync(ctx); } catch (e) { put(old); await sync(ctx).catch(() => {}); throw e; }
+      if (await dns.available() && !!old !== enabled) {
+        const zone = dns.zoneFor(ctx.store, domain);
+        if (zone && ctx.store.get('SELECT account FROM dns_zones WHERE zone = ?', zone).account === ctx.actor.name) {
+          const name = dns.relName(zone, `*.${domain}.`);
+          if (!enabled) ctx.store.run("DELETE FROM dns_records WHERE zone = ? AND name = ? AND type = 'A' AND value = ?", zone, name, ipOf(ctx));
+          else if (!ctx.store.get('SELECT 1 FROM dns_records WHERE zone = ? AND name = ?', zone, name)) ctx.store.run('INSERT INTO dns_records (zone, name, ttl, type, value) VALUES (?,?,?,?,?)', zone, name, dns.ttlFor(ctx.store), 'A', ipOf(ctx));
+          else notes.push(`DNS already has a record for *.${domain}, so it was not changed.`);
+          await dns.writeZone(ctx.store, zone).catch((e) => notes.push(`DNS was not updated: ${e.message}`));
+        } else notes.push(`Add a DNS record for *.${domain} where the domain's DNS is hosted.`);
+      }
+      return { ...view(ctx, mine(ctx, domain)), notes };
+    },
+  },
   // ---------------------------------------------------------------- Domains
   'domains.list': {
     role: 'account', read: true,
@@ -221,10 +255,12 @@ const ops = {
       if (ctx.store.get('SELECT 1 FROM mail_lists WHERE domain = ?', domain)) throw ctx.httpError(409, `${domain} has mailing lists. Delete them first (Mailing Lists).`);
       ctx.store.run('DELETE FROM email_forwarders WHERE domain = ?', domain);
       ctx.store.run('DELETE FROM redirects WHERE account = ? AND domain = ?', ctx.actor.name, domain);
+      const wild = ctx.store.get('SELECT * FROM wildcards WHERE parent = ?', domain);
       ctx.store.run('DELETE FROM domains WHERE domain = ?', domain);
       try { await sync(ctx, [domain]); } catch (e) {
         const cols = Object.keys(d);
         ctx.store.run(`INSERT INTO domains (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, ...cols.map((k) => d[k]));
+        if (wild) ctx.store.run('INSERT INTO wildcards (parent, account, docroot, created) VALUES (?,?,?,?)', wild.parent, wild.account, wild.docroot, wild.created);
         await sync(ctx).catch(() => {}); throw e;
       }
       await require('./ssl').removeFiles(domain).catch(() => {});
@@ -436,4 +472,4 @@ ${about || contact ? `<main>${about}${contact ? `<h2>Contact</h2><p>${contact}</
 `;
 }
 
-module.exports = { ops, writeRedirects, writeHotlink, writeMime, myDomains };
+module.exports = { ops, schema, writeRedirects, writeHotlink, writeMime, myDomains };

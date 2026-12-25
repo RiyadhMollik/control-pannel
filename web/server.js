@@ -23,9 +23,9 @@ let IDLE = 60 * 60 * 1000; // sessions expire after this long without requests (
 let SAME_IP = false; // refuse a session from another address than the one that logged in (Tweak Settings)
 const RECHECK = 30 * 1000; // re-validate the actor with the agent this often
 // Ops the browser can never call directly (they have their own endpoints, or are install-time only).
-const BLOCKED = new Set(['auth.login', 'auth.sso.redeem', 'auth.bootstrapRoot', 'auth.check', 'apitokens.authenticate']);
+const BLOCKED = new Set(['auth.login', 'extlogin.start', 'extlogin.startLink', 'extlogin.callback', 'extlogin.finish', 'auth.sso.redeem', 'auth.bootstrapRoot', 'auth.check', 'apitokens.authenticate', 'webdisk.login', 'webdisk.do', 'webdisk.get', 'webdisk.put', 'calendar.login', 'calendar.open']);
 // While a security policy wants something from this login first (a new password, two-factor set-up), only these work.
-const MUST_OPS = new Set(['auth.changePassword', 'twofactor.status', 'twofactor.begin', 'twofactor.enable']);
+const MUST_OPS = new Set(['secquestions.get', 'secquestions.set', 'auth.changePassword', 'twofactor.status', 'twofactor.begin', 'twofactor.enable']);
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.woff2': 'font/woff2' };
@@ -137,8 +137,19 @@ function handler(panel) {
       if (panel === 'cpanel' && p === '/webmail/open') return await webmailOpen(req, res, url);
       if (panel === 'cpanel' && p.startsWith('/3rdparty/roundcube/')) return await webmailProxy(req, res, url);
       if (p.startsWith('/api/')) return await api(panel, req, res, p, url);
+      if (p.startsWith('/openid/')) return await openid(panel, req, res, p, url);
+      if (p.startsWith('/plugin/') && req.method === 'GET') {
+        // The page of a plugin: "sandbox" gives it an origin of its own, so it can reach neither the session nor the panel's pages.
+        const s = await getSession(req, panel); if (!s) return send(res, 401, 'Not logged in');
+        const r = await call('plugins.page', { id: p.slice(8) }, { ...s.actor, panel, ip: clientIp(req) }).catch((e) => { if (!e.status || e.status >= 500) throw e; return null; });
+        if (!r) return send(res, 404, 'Not found');
+        res.setHeader('Content-Security-Policy', "sandbox allow-scripts allow-forms allow-modals; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'");
+        res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+        return send(res, 200, r.page, { 'Content-Type': 'text/html; charset=utf-8' });
+      }
       if (p === '/sso' && panel === 'cpanel') return await sso(req, res, url);
       if (panel === 'cpanel' && p.startsWith('/ddns/')) return await ddnsUpdate(req, res, p, url);
+      if (panel === 'cpanel' && p.startsWith('/confirm/')) return await confirmSender(req, res, p);
       if (panel === 'cpanel' && p.startsWith('/lists/unsubscribe/')) return await listUnsubscribe(req, res, p);
       if (p === '/' || p === '/index.html') return serveFile(res, path.join(UI, PANELS[panel].page));
       const f = staticPath(p);
@@ -159,8 +170,11 @@ async function api(panel, req, res, p, url) {
     const s = await getSession(req, panel, { restrictedOk: true });
     // Ports as the browser sees them (they differ behind NAT or port mapping).
     const ports = { whm: Number(process.env.CP_WHM_PUBLIC_PORT || PANELS.whm.port), cpanel: Number(process.env.CP_CPANEL_PUBLIC_PORT || PANELS.cpanel.port) };
-    return send(res, 200, s ? { panel, branding, ports, actor: s.actor, csrf: s.csrf } : { panel, branding, ports, actor: null });
+    const languages = await call('locales.list', {}, null).catch(() => ({ default: 'en', custom: [] }));
+    const logins = s ? [] : await call('extlogin.providers', {}, null).catch(() => []);
+    return send(res, 200, s ? { panel, branding, ports, languages, actor: s.actor, csrf: s.csrf } : { panel, branding, ports, languages, logins, actor: null });
   }
+  if (p === '/api/locale' && req.method === 'GET') return send(res, 200, await call('locales.messages', { code: url.searchParams.get('code') || '' }, null));
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     // Same-origin requests only (the session cookie is SameSite=Strict as well).
     const origin = req.headers.origin;
@@ -168,8 +182,8 @@ async function api(panel, req, res, p, url) {
   }
   if (p === '/api/login' && req.method === 'POST') {
     const b = await readJson(req, 16 * 1024);
-    const r = await call('auth.login', { panel, username: String(b.username || ''), password: String(b.password || ''), otp: b.otp ? String(b.otp) : undefined, ip: clientIp(req) });
-    if (r.needOtp) return send(res, 200, { needOtp: true });
+    const r = await call('auth.login', { panel, username: String(b.username || ''), password: String(b.password || ''), otp: b.otp ? String(b.otp) : undefined, answer: b.answer ? String(b.answer) : undefined, ip: clientIp(req) });
+    if (!r.actor) return send(res, 200, { needOtp: r.needOtp, needAnswer: r.needAnswer });
     dropSession(req, res, panel);
     const s = newSession(res, panel, { ...r.actor, panel }, r.mark);
     return send(res, 200, { actor: s.actor, csrf: s.csrf, lastLogin: r.lastLogin, lastIp: r.lastIp });
@@ -178,6 +192,10 @@ async function api(panel, req, res, p, url) {
   const s = await getSession(req, panel, { restrictedOk: true });
   if (!s) return send(res, 401, { error: 'Your session has expired. Please log in again.' });
   if (req.method !== 'GET' && req.headers['x-csrf-token'] !== s.csrf) return send(res, 403, { error: 'Invalid security token. Reload the page.' });
+  if (p === '/api/openid/link' && req.method === 'POST') {
+    const b = await readJson(req, 16 * 1024);
+    return send(res, 200, { url: (await call('extlogin.startLink', { ...openidArgs(panel, req, res, String(b.provider || '')), password: String(b.password || '') }, { ...s.actor, panel, ip: clientIp(req) })).url });
+  }
   if (p === '/api/logout' && req.method === 'POST') {
     if (s.pma) call('mysql.pmaEnd', { user: s.pma.user }, s.actor).catch(() => {});
     if (s.webmail) call('webmail.end', { token: s.webmail.token }, s.actor).catch(() => {});
@@ -372,6 +390,41 @@ function webmailHandler() {
 }
 
 // Admin panel "Log in to Hosting Panel": one-time token -> Hosting panel session.
+// ---------- external logins (OpenID Connect) ----------
+// The provider sends the browser back from another site, where the session cookie (SameSite=Strict) is not sent. A
+// cookie of its own ties each login to the browser that started it.
+const openidCookie = (panel) => `cp_openid_${panel}`;
+const setOpenid = (res, panel, value, maxAge) => res.appendHeader('Set-Cookie', `${openidCookie(panel)}=${value}; Path=/openid; HttpOnly; SameSite=Lax${DEV ? '' : '; Secure'}; Max-Age=${maxAge}`);
+const openidArgs = (panel, req, res, provider) => { const bind = crypto.randomBytes(24).toString('base64url'); setOpenid(res, panel, bind, 600); return { panel, provider, bind, redirect: `${DEV ? 'http' : 'https'}://${req.headers.host}/openid/callback` }; };
+async function openid(panel, req, res, p, url) {
+  const html = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const page = (status, body) => send(res, status, `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Log in</title><link rel="stylesheet" href="/common/app.css"></head><body><div class="login-wrap"><div class="login-card"><h1>Log in</h1>${body}</div></div></body></html>`, { 'Content-Type': 'text/html; charset=utf-8', 'Referrer-Policy': 'no-referrer' });
+  const go = (to) => { res.writeHead(302, { Location: to, 'Cache-Control': 'no-store' }); res.end(); };
+  const done = (r, state, error = '') => {
+    if (r.linked) { setOpenid(res, panel, '', 0); return go(`/#/${panel === 'whm' ? 'two_factor_whm' : 'two_factor'}`); }
+    if (r.actor) {
+      const old = cookies(req)[PANELS[panel].cookie]; if (old) sessions.delete(old);
+      newSession(res, panel, { ...r.actor, panel }, r.mark); setOpenid(res, panel, '', 0); return go('/');
+    }
+    return page(200, `${error ? `<div class="alert err" role="alert">${html(error)}</div>` : ''}<form method="post" action="/openid/finish"><input type="hidden" name="state" value="${html(state)}">
+      ${r.needAnswer ? `<label class="f"><span>${html(r.needAnswer)}</span><input type="text" name="answer" autocomplete="off" required></label>` : ''}${r.needOtp ? '<label class="f"><span>Security Code</span><input type="text" name="otp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required></label>' : ''}<button class="btn primary" type="submit">Log in</button></form>`);
+  };
+  const bind = cookies(req)[openidCookie(panel)] || '';
+  try {
+    if (p === '/openid/start' && req.method === 'GET') { const r = await call('extlogin.start', openidArgs(panel, req, res, url.searchParams.get('provider') || ''), null); return go(r.url); }
+    if (p === '/openid/callback' && req.method === 'GET') {
+      const state = url.searchParams.get('state') || ''; if (url.searchParams.get('error')) return page(403, '<p>The login was cancelled or refused by the provider.</p><p><a href="/">Back to the login page</a></p>');
+      return done(await call('extlogin.callback', { panel, state, code: url.searchParams.get('code') || '', bind, ip: clientIp(req) }, null), state);
+    }
+    if (p === '/openid/finish' && req.method === 'POST') {
+      const o = req.headers.origin; if (o && o !== 'null' && originHost(o) !== req.headers.host) return send(res, 403, 'Cross-origin request refused');
+      let body = ''; for await (const c of req) { body += c; if (body.length > 8192) return send(res, 413, 'Too large'); }
+      const f = new URLSearchParams(body); const state = f.get('state') || ''; const otp = (f.get('otp') || '').replace(/\s/g, '');
+      return done(await call('extlogin.finish', { panel, state, bind, ip: clientIp(req), otp: otp || undefined, answer: f.get('answer') || undefined }, null), state);
+    }
+  } catch (e) { if (!e.status || e.status === 500) throw e; return page(e.status, `<div class="alert err" role="alert">${html(e.message)}</div><p><a href="/">Back to the login page</a></p>`); }
+  return send(res, 404, 'Not found');
+}
 async function sso(req, res, url) {
   const token = url.searchParams.get('token') || '';
   try {
@@ -396,6 +449,17 @@ async function ddnsUpdate(req, res, p, url) {
     if (!e.status || e.status >= 500) throw e;
     return send(res, e.status, `error ${e.status === 400 && e.field !== undefined ? 'Bad request' : e.message}\n`);
   }
+}
+// The page a sender opens to confirm mail held by BoxTrapper. Only the button confirms, not opening the page.
+async function confirmSender(req, res, p) {
+  const html = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const page = (status, text, button = false) => send(res, status, `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>Confirm your message</title><link rel="stylesheet" href="/common/app.css"></head><body><div class="login"><div class="panel"><div class="pb"><h1>Confirm your message</h1><p>${text}</p>${button ? '<form method="post"><button class="btn primary" type="submit">Deliver My Message</button></form>' : ''}</div></div></div></body></html>`, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+  if (!['GET', 'HEAD', 'POST'].includes(req.method)) return send(res, 405, 'Use GET or POST');
+  req.resume();
+  try {
+    const r = await call('boxtrapper.confirm', { token: p.slice('/confirm/'.length), confirm: req.method === 'POST' }, null);
+    return r.done ? page(200, `Thank you. Your messages to ${html(r.address)} are delivered.`) : page(200, `Your message to ${html(r.address)} is waiting.`, true);
+  } catch (e) { if (!e.status || e.status >= 500) throw e; return page(404, 'This link is not valid any more.'); }
 }
 async function listUnsubscribe(req, res, p) {
   const html = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -431,10 +495,14 @@ function start() {
   }, webmailHandler());
   w.headersTimeout = 30000;
   w.on('error', (e) => console.error(`[cp-web] webmail port ${wport}: ${e.message}`));
+  const tls = DEV ? null : { key: fs.readFileSync(path.join(SSL_DIR, 'panel.key')), cert: fs.readFileSync(path.join(SSL_DIR, 'panel.crt')), minVersion: 'TLSv1.2' };
+  require('./webdisk').start(Number(process.env.CP_WEBDISK_PORT || 2078), BIND, tls);
+  require('./calendar').start(Number(process.env.CP_CALENDAR_PORT || 2080), BIND, tls);
   w.listen(wport, BIND, () => console.log(`[cp-web] Webmail on ${DEV ? 'http' : 'https'}://${BIND}:${wport}`));
 }
 
 if (require.main === module) {
+  require('./automail').start(Number(process.env.CP_AUTOMAIL_PORT || 2094));
   // One request's unexpected error must not end the service, and with it everyone's session.
   process.on('unhandledRejection', (e) => console.error('[cp-web] unhandled:', (e && e.stack) || e));
   start();

@@ -19,20 +19,24 @@ Every hosting account is a real Linux user with its own home folder, PHP-FPM poo
 |---|---|
 | Accounts | Packages, Feature Manager, create / modify / suspend / terminate accounts, resellers, quotas, log in as account |
 | Files | File Manager (editor, upload/download, archives, permissions, trash), Images, Directory Privacy, Disk Usage |
-| FTP | Pure-FTPd virtual users, jailed to their folder |
+| FTP and Web Disk | Pure-FTPd virtual users and WebDAV logins (port 2078), each locked into its folder |
 | Databases | MySQL databases and users, Database Wizard, Remote MySQL, phpMyAdmin single sign-on |
-| Backups | Account backup and restore, Backup Wizard, server backup configuration |
+| Backups | Account backup and restore, Backup Wizard, server backups, copies to S3, SFTP or FTP servers with optional encryption |
 | Git | Clone and deploy with `.cpanel.yml` |
-| Domains & DNS | Addon / sub / alias domains, redirects, BIND zone editor, zone templates, nameservers |
+| Domains & DNS | Addon / sub / alias / wildcard domains, redirects, DNSSEC, IPv6, BIND zone editor, zone templates, nameservers |
 | SSL | Keys, CSRs, certificates, install, AutoSSL with certbot |
-| Email | Postfix, Dovecot, DKIM, SpamAssassin, Sieve filters, autoresponders, Roundcube webmail |
+| Email | Postfix, Dovecot, DKIM, SpamAssassin, Sieve filters, autoresponders, BoxTrapper, country filter, Roundcube webmail, automatic mail program setup, calendars and contacts (port 2080) |
 | Metrics | Visitors, errors, raw logs, visitor statistics, bandwidth accounting and limits, resource usage |
-| Security | Two-factor login, API tokens, SSH keys, IP blocker, leech protection, ModSecurity, ClamAV, firewall, Security Advisor |
+| Security | Two-factor login, external logins (OpenID Connect), security questions, API tokens, SSH keys, IP blocker, leech protection, ModSecurity, ClamAV, firewall, Security Advisor |
 | Software | PHP version and settings per domain, WordPress installer, Node.js and Python apps, cron, browser terminal |
 | Server | Tweak Settings, hostname, services, IP addresses, SQL administration, notifications, hooks, package and system updates |
 | Transfers | Restore from this panel's and cPanel archives, pull accounts over SSH, turn an addon domain into an account |
+| Several servers | DNS Cluster, Configuration Cluster, databases on another MySQL server |
+| Extensions | [Plugins and themes](docs/plugins.md), more ModSecurity rule sets, Perl modules, PEAR packages |
 
-Not available: Web Disk (WebDAV), BoxTrapper, email filtering by country, DNS clusters, visitor countries, jailed shell (accounts with shell access see a normal, unprivileged shell). See the status table in [docs/architecture.md](docs/architecture.md#status).
+The panel is in English. Menus, titles and buttons are also available in Bangla and Spanish, and you can add other languages.
+
+Not available: cPanel's paid add-ons (Sitejet, Social Media, Site Quality Monitoring), its license, store and support pages, and visitor countries. See the status table in [docs/architecture.md](docs/architecture.md#status).
 
 ## Architecture
 

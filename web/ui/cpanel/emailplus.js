@@ -1,6 +1,17 @@
 'use strict';
 // Hosting panel: Mailing Lists and Encryption (GnuPG keys).
 (function () {
+  // ---------- Calendars and Contacts ----------
+  CP.views.calendars_contacts = async (root) => {
+    const { esc, html, rpc } = CP; const d = await rpc('calendar.list');
+    if (!d.available) { root.append(html('<div class="alert warn">Calendars are not installed on this server. Ask your hosting provider.</div>')); return; }
+    const host = /^(localhost|127\.)/.test(location.hostname) ? d.host : location.hostname; const url = `https://${host}:${d.port}/`;
+    root.append(html('<p class="lead">Every email account has a private calendar and address book. Add them to your phone or computer and changes appear on all your devices.</p>'),
+      html(`<div class="panel"><div class="ph">How to connect</div><div class="pb"><dl class="kv"><dt>Server address</dt><dd class="mono">${esc(url)}</dd><dt>User name</dt><dd>The full email address</dd><dt>Password</dt><dd>The password of the email account</dd></dl>
+        <p><b>iPhone and iPad:</b> Settings, Calendar (or Contacts), Accounts, Add Account, Other, then Add CalDAV or CardDAV Account.</p><p><b>Android:</b> install the app DAVx⁵ and choose Login with URL and user name.</p><p><b>Thunderbird:</b> New Calendar, On the Network. For contacts: New Address Book, Add CardDAV Address Book.</p></div></div>`));
+    const p = html('<div class="panel"><div class="ph">Email Accounts</div><div class="pb"></div></div>'); CP.$('.pb', p).append(CP.table({ search: true, empty: 'There are no email accounts yet. Create one first.', rows: d.accounts, columns: [{ key: 'address', label: 'Account' }, { key: 'events', label: 'Events and tasks' }, { key: 'contacts', label: 'Contacts' }, { key: 'bytes', label: 'Size', render: (r) => CP.bytes(r.bytes) }] })); root.append(p);
+  };
+
   const { $, esc, html, rpc } = CP;
   const act = (title, text, label, danger, fn) => async () => { if (!(await CP.confirm(title, text, { label, danger }))) return; try { await fn(); CP.route(); } catch (e) { CP.fail(e); } };
   const submit = (f, fn) => f.addEventListener('submit', async (ev) => { ev.preventDefault(); CP.clearErrors(f); try { await CP.busy($('button[type=submit]', f), () => fn(CP.formData(f))); } catch (e) { CP.showError(f, e); } });

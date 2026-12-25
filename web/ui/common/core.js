@@ -266,7 +266,8 @@
   CP.every = (ms, fn) => { CP.timers.push(setInterval(fn, ms)); };
 
   // ---------- login screen ----------
-  CP.loginScreen = ({ branding, panelLabel, onLogin }) => {
+  CP.request = request;
+  CP.loginScreen = ({ branding, panelLabel, onLogin, logins = [] }) => {
     document.body.innerHTML = '';
     const el = CP.html(`<div class="login-wrap">
       <div class="login-brand">${CP.wordmark(branding, panelLabel)}</div>
@@ -278,9 +279,11 @@
           <label class="f"><span>Username</span><input type="text" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
           <label class="f"><span>Password</span><input type="password" name="password" autocomplete="current-password" required></label>
         </div>
+        <label class="f answer hidden"><span class="q"></span><input type="text" name="answer" autocomplete="off" maxlength="200"><span class="f-help">You log in from a new address. Answer your security question.</span></label>
         <label class="f otp hidden"><span>Security Code</span><input type="text" name="otp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code">
           <span class="f-help">Enter the 6-digit code from your authenticator app.</span></label>
         <button class="btn primary" type="submit">Log in</button>
+        ${logins.length ? `<div class="login-ext">${logins.map((p) => `<a class="btn" href="/openid/start?provider=${CP.esc(p.id)}">Log in with ${CP.esc(p.name)}</a>`).join('')}</div>` : ''}
       </form>
       <div class="login-foot">${location.protocol === 'https:' ? 'Secure connection' : 'Unencrypted connection (development mode)'} · ${CP.esc(location.host)}${branding.supportUrl ? ` · <a href="${CP.esc(branding.supportUrl)}" target="_blank" rel="noopener noreferrer">Get help</a>` : ''}</div></div>`);
     document.body.append(el);
@@ -292,8 +295,11 @@
       const btn = CP.$('button[type=submit]', form);
       const d = CP.formData(form);
       try {
-        const r = await CP.busy(btn, () => request('/api/login', { username: d.username, password: d.password, otp: d.otp || undefined }));
-        if (r.needOtp) { CP.$('.otp', form).classList.remove('hidden'); CP.$('.cred', form).classList.add('hidden'); CP.$('[name=otp]', form).focus(); return; }
+        const r = await CP.busy(btn, () => request('/api/login', { username: d.username, password: d.password, otp: d.otp || undefined, answer: d.answer || undefined }));
+        if (!r.actor) {
+          CP.$('.cred', form).classList.add('hidden'); CP.$('.otp', form).classList.toggle('hidden', !r.needOtp); CP.$('.answer', form).classList.toggle('hidden', !r.needAnswer); CP.$('.q', form).textContent = r.needAnswer || '';
+          CP.$(r.needAnswer ? '[name=answer]' : '[name=otp]', form).focus(); return;
+        }
         CP.csrf = r.csrf;
         onLogin(r);
       } catch (e) { err.textContent = e.message; err.classList.remove('hidden'); }

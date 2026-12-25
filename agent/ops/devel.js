@@ -49,7 +49,7 @@ const ops = {
   'devel.api': {
     role: 'root', read: true, schema: v.obj({}),
     handler() {
-      return Object.entries(registry()).sort(([a], [b]) => (a < b ? -1 : 1))
+      return Object.entries(registry()).filter(([, d]) => !d.internal).sort(([a], [b]) => (a < b ? -1 : 1))
         .map(([name, d]) => ({ name, role: d.role, read: !!d.read, stream: d.stream || null, feature: d.feature || null, args: v.describe(d.schema).fields || {} }));
     },
   },

@@ -1,0 +1,30 @@
+[Unit]
+Description=Control panel calendars and contacts (Radicale, 127.0.0.1:2095)
+After=network.target
+
+[Service]
+User=cp-calendar
+Group=cp-calendar
+Environment=PYTHONPATH=/usr/local/cp/calendar PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -m radicale --config /usr/local/cp/calendar/config
+Restart=on-failure
+RestartSec=2
+UMask=0077
+MemoryMax=400M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+ReadWritePaths=/var/lib/cp-calendar
+
+[Install]
+WantedBy=multi-user.target

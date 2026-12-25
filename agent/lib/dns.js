@@ -10,6 +10,8 @@ const { run } = require('../../shared/exec');
 const BIND_DIR = process.env.CP_BIND_DIR || '/etc/bind/cp';
 const ZONES_DIR = path.join(BIND_DIR, 'zones');
 const ZONES_CONF = path.join(BIND_DIR, 'zones.conf');
+// Signed zones: named itself writes next to these files, so they are in its own folder.
+const SIGNED_DIR = process.env.CP_BIND_SIGNED || '/var/lib/bind/cp'; const KEYS_DIR = path.join(SIGNED_DIR, 'keys');
 const TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'SRV', 'CAA', 'NS'];
 const DEFAULT_TTL = 14400;
 const ttlFor = (store) => store.setting('dns_default_ttl', DEFAULT_TTL); // set in Tweak Settings
@@ -28,7 +30,7 @@ function relName(zone, name) {
     if (!n.endsWith(`.${zone}.`)) throw httpError(400, `The name must be inside ${zone}`, 'name');
     n = n.slice(0, -(zone.length + 2));
   } else if (n.endsWith(`.${zone}`)) n = n.slice(0, -(zone.length + 1));
-  if (!HOST.test(n) || n.endsWith('.')) throw httpError(400, `Invalid name: ${name}`, 'name');
+  if (n !== '*' && (!HOST.test(n) || n.endsWith('.'))) throw httpError(400, `Invalid name: ${name}`, 'name');
   return n;
 }
 const fqdn = (h) => { const x = String(h).trim().toLowerCase(); if (!HOST.test(x) || x.startsWith('*')) throw httpError(400, `Invalid host name: ${h}`, 'value'); return x.endsWith('.') ? x : `${x}.`; };
@@ -87,37 +89,59 @@ function render(zone, serial, records, { nameservers, hostmaster }) {
 }
 
 // Writes the zone and reloads it. If the zone is new or removed, the zone list is rewritten too.
-async function writeZone(store, zone, { removed = false } = {}) {
+// named may write in this folder, so a link it could have placed there is never followed.
+function writeSigned(file, text, mode, owned = false) {
+  const bind = (f) => Number(fs.readFileSync(f, 'utf8').split('\n').find((l) => l.startsWith('bind:')).split(':')[2]); const gid = bind('/etc/group'); const uid = owned ? bind('/etc/passwd') : 0;
+  for (const d of [SIGNED_DIR, KEYS_DIR]) { try { fs.mkdirSync(d, { mode: 0o770 }); fs.chownSync(d, 0, gid); fs.chmodSync(d, 0o770); } catch (e) { if (e.code !== 'EEXIST') throw e; } if (!fs.lstatSync(d).isDirectory()) throw httpError(500, `${d} is not a folder`); }
+  if (text === undefined) return;
+  fs.rmSync(`${file}.new`, { force: true }); const fd = fs.openSync(`${file}.new`, 'wx', mode);
+  try { fs.writeFileSync(fd, text); fs.fchownSync(fd, uid, gid); fs.fchmodSync(fd, mode); } finally { fs.closeSync(fd); }
+  if (path.dirname(file) === KEYS_DIR) fs.renameSync(`${file}.new`, file);
+}
+const isSigned = (store, zone) => !!store.get('SELECT 1 FROM dnssec_zones WHERE zone = ?', zone);
+function dropSigned(zone) {
+  for (const d of [SIGNED_DIR, KEYS_DIR]) { let all = []; try { all = fs.readdirSync(d); } catch { /* never used */ } for (const f of all) if (d === KEYS_DIR ? f.startsWith(`K${zone}.+`) : f === `${zone}.db` || f.startsWith(`${zone}.db.`)) fs.rmSync(path.join(d, f), { force: true }); }
+}
+async function writeZone(store, zone, { removed = false, moved = false } = {}) {
   if (!ZONE.test(zone)) throw httpError(400, 'Invalid zone');
   if (!(await available())) return;
   fs.mkdirSync(ZONES_DIR, { recursive: true, mode: 0o750 });
-  const file = path.join(ZONES_DIR, `${zone}.db`);
+  const signed = !removed && isSigned(store, zone); const plain = path.join(ZONES_DIR, `${zone}.db`); const file = signed ? path.join(SIGNED_DIR, `${zone}.db`) : plain;
   const existed = fs.existsSync(file);
   if (removed) {
     fs.rmSync(file, { force: true });
     await writeZoneList(store);
-    await rndc(['reconfig']);
+    await rndc(['reconfig']); dropSigned(zone);
     return;
   }
   const z = store.get('SELECT * FROM dns_zones WHERE zone = ?', zone);
   const serial = nextSerial(z.serial);
   store.run('UPDATE dns_zones SET serial = ? WHERE zone = ?', serial, zone);
   const records = store.all('SELECT * FROM dns_records WHERE zone = ? ORDER BY CASE WHEN name = \'@\' THEN 0 ELSE 1 END, name, type, id', zone);
+  // An account with an IPv6 address answers on it wherever its IPv4 address is named, unless the name has an AAAA of its own.
+  const six = z.account && store.get('SELECT i.ip, a.ip ip4 FROM account_ipv6 i JOIN accounts a ON a.username = i.account WHERE i.account = ?', z.account);
+  if (six) {
+    const ip4 = six.ip4 || store.setting('shared_ip', require('../ops/system').primaryIp()); const has = new Set(records.filter((r) => r.type === 'AAAA').map((r) => r.name));
+    for (const r of records.filter((x) => x.type === 'A' && x.value === ip4)) if (!has.has(r.name)) { has.add(r.name); records.push({ ...r, type: 'AAAA', value: six.ip }); }
+  }
   const text = render(zone, serial, records, zoneParams(store));
   const tmp = `${file}.new`;
-  fs.writeFileSync(tmp, text, { mode: 0o640 });
+  if (signed) writeSigned(file, text, 0o640); else fs.writeFileSync(tmp, text, { mode: 0o640 });
   const chk = await run('named-checkzone', ['-q', zone, tmp]);
   if (!chk.ok) { fs.rmSync(tmp, { force: true }); throw httpError(400, `The zone is not valid: ${(await run('named-checkzone', [zone, tmp])).stdout.trim().split('\n')[0] || 'check failed'}`); }
-  chownBind(tmp);
+  if (!signed) chownBind(tmp);
   fs.renameSync(tmp, file);
-  if (!existed) { await writeZoneList(store); await rndc(['reconfig']); } else await rndc(['reload', zone]);
+  if (moved) { await writeZoneList(store); await rndc(['reload']); if (signed) fs.rmSync(plain, { force: true }); } else if (!existed) { await writeZoneList(store); await rndc(['reconfig']); } else await rndc(['reload', zone]);
 }
+let catalogTimer = null;
 async function writeZoneList(store) {
   const zones = store.all('SELECT zone FROM dns_zones ORDER BY zone').map((z) => z.zone).filter((z) => ZONE.test(z));
-  const text = `// Managed by the control panel.\n${zones.map((z) => `zone "${z}" { type master; file "${path.join(ZONES_DIR, `${z}.db`)}"; allow-transfer { none; }; };`).join('\n')}\n`;
+  const cluster = require('../ops/dnscluster'); const copies = cluster.zoneOptions(store);
+  const text = `// Managed by the control panel.\n${zones.map((z) => `zone "${z}" { type master; ${isSigned(store, z) ? `file "${path.join(SIGNED_DIR, `${z}.db`)}"; key-directory "${KEYS_DIR}"; dnssec-policy default; inline-signing yes;` : `file "${path.join(ZONES_DIR, `${z}.db`)}";`} ${copies} };`).join('\n')}\n${fs.existsSync(cluster.CONF) ? `include "${cluster.CONF}";\n` : ''}`;
   fs.writeFileSync(`${ZONES_CONF}.new`, text, { mode: 0o644 });
   fs.renameSync(`${ZONES_CONF}.new`, ZONES_CONF);
   const chk = await run('named-checkconf', []);
+  clearTimeout(catalogTimer); catalogTimer = setTimeout(() => cluster.zonesChanged(store).catch((e) => console.error('[cpd] dns cluster:', e.message)), 1500); catalogTimer.unref();
   if (!chk.ok) throw httpError(500, `BIND configuration error: ${(chk.stdout + chk.stderr).trim().split('\n')[0]}`);
 }
 function chownBind(file) {
@@ -143,11 +167,19 @@ const DEFAULT_TEMPLATE = [
   { name: '@', type: 'A', value: '%ip%' }, { name: 'www', type: 'CNAME', value: '%domain%' },
   { name: 'mail', type: 'A', value: '%ip%' }, { name: 'ftp', type: 'A', value: '%ip%' },
   { name: '@', type: 'MX', value: '0 %domain%' }, { name: '@', type: 'TXT', value: 'v=spf1 +a +mx ~all' },
+  ...mailSetup('%hostname%'),
 ];
+// Records that let mail programs find their settings.
+function mailSetup(host) {
+  return [{ name: 'autoconfig', type: 'CNAME', value: '%domain%' }, { name: 'autodiscover', type: 'CNAME', value: '%domain%' },
+    { name: '_autodiscover._tcp', type: 'SRV', value: '0 0 443 autodiscover.%domain%' }, { name: '_imaps._tcp', type: 'SRV', value: `0 1 993 ${host}` },
+    { name: '_pop3s._tcp', type: 'SRV', value: `10 1 995 ${host}` }, { name: '_submissions._tcp', type: 'SRV', value: `0 1 465 ${host}` }, { name: '_submission._tcp', type: 'SRV', value: `5 1 587 ${host}` }];
+}
 function template(store) { return store.setting('dns_template', DEFAULT_TEMPLATE); }
 function expand(store, tplRecords, vars) {
   const ns = store.setting('nameservers', ['ns1.example.com', 'ns2.example.com']);
-  const all = { ...vars, nameserver1: ns[0], nameserver2: ns[1] || ns[0], nameserver3: ns[2] || '', nameserver4: ns[3] || '' };
+  const me = require('os').hostname().toLowerCase();
+  const all = { ...vars, hostname: ZONE.test(me) ? me : `mail.${vars.domain}`, nameserver1: ns[0], nameserver2: ns[1] || ns[0], nameserver3: ns[2] || '', nameserver4: ns[3] || '' };
   return tplRecords.map((r) => ({ ...r, value: r.value.replace(/%(\w+)%/g, (_, k) => (k in all ? all[k] : `%${k}%`)) }))
     .filter((r) => !/%\w+%/.test(r.value) && r.value !== '');
 }
@@ -185,4 +217,4 @@ function zoneFor(store, name) {
 }
 
 module.exports = { TYPES, DEFAULT_TTL, ttlFor, DEFAULT_TEMPLATE, available, relName, normalize, checkRecord, writeZone, writeZoneList, createZone, deleteZone,
-  zoneFor, template, expand, render, ZONES_DIR, ZONES_CONF, ZONE };
+  zoneFor, writeSigned, dropSigned, KEYS_DIR, mailSetup, template, expand, render, ZONES_DIR, ZONES_CONF, ZONE };

@@ -1,0 +1,18 @@
+# Managed by the control panel installer.
+[server]
+hosts = 127.0.0.1:2095
+max_connections = 60
+max_content_length = 10000000
+timeout = 60
+[auth]
+type = cp_calendar_auth
+delay = 0
+[rights]
+type = owner_only
+[storage]
+filesystem_folder = /var/lib/cp-calendar/data
+[web]
+type = none
+[logging]
+level = warning
+mask_passwords = True

@@ -9,7 +9,7 @@
     const d = await rpc('dns.zones');
     if (!d.available) root.append(notInstalled());
     const t = await rpc('dns.template').catch(() => ({ types: ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'SRV', 'CAA', 'NS'] }));
-    await CP.zoneEditor(root, { zones: d.zones, ops: { records: 'dns.adminRecords', add: 'dns.adminAdd', edit: 'dns.adminEdit', delete: 'dns.adminDelete' }, types: t.types, admin: true });
+    await CP.zoneEditor(root, { zones: d.zones, ops: { records: 'dns.adminRecords', add: 'dns.adminAdd', edit: 'dns.adminEdit', delete: 'dns.adminDelete', sec: 'dns.adminDnssec' }, types: t.types, admin: true });
   };
 
   CP.views.add_dns_zone = async (root) => {

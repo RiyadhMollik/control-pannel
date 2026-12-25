@@ -102,4 +102,11 @@ const ops = {
   },
 };
 
-module.exports = { ops };
+// Jobs of an account with a jailed shell run inside the jail. The panel owns this line of the crontab.
+const SHELL_LINE = /^\s*SHELL\s*=/;
+async function useShell(user, shell) {
+  if (!shell && !(await read(user)).split('\n').some((l) => l.trim() === `SHELL=${require('../lib/linux').JAIL}`)) return;
+  await change(user, (c) => { const rest = c.lines.filter((l) => !SHELL_LINE.test(l)); return shell ? [`SHELL=${shell}`, ...rest] : rest; });
+}
+
+module.exports = { ops, useShell };

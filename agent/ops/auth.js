@@ -73,7 +73,7 @@ function checkCode(who, secret, code, ctx) {
 // ---------- security policies (Configure Security Policies) ----------
 // What this login must do before it may use the panel: 'password' (too old) or 'two_factor' (required, not set up).
 // The age is counted from when this password hash was first seen, so every way of changing a password resets it.
-const DEFAULT_POLICY = { passwordDays: 0, passwordAdmins: true, passwordAccounts: true, twoFactorAdmins: false, twoFactorAccounts: false };
+const DEFAULT_POLICY = { passwordDays: 0, passwordAdmins: true, passwordAccounts: true, twoFactorAdmins: false, twoFactorAccounts: false, questionsAdmins: false, questionsAccounts: false };
 function mustDo(store, kind, row) {
   const p = { ...DEFAULT_POLICY, ...store.setting('security_policy', {}) };
   const must = [];
@@ -86,6 +86,7 @@ function mustDo(store, kind, row) {
   }
   if (kind === 'account' && !must.includes('password') && require('./accountsplus').mustChange(store, row)) must.push('password'); // Force Password Change
   if ((kind === 'admin' ? p.twoFactorAdmins : p.twoFactorAccounts) && !row.totp_secret) must.push('two_factor');
+  if (require('./extlogin').missing(store, kind, row.username)) must.push('questions');
   return must.length ? must : undefined;
 }
 
@@ -93,6 +94,23 @@ function mustDo(store, kind, row) {
 const markOf = (row) => crypto.createHash('sha256').update(`session:${row.password_hash}`).digest('hex');
 function adminActor(a) { return { kind: 'admin', name: a.username, role: a.role }; }
 function accountActor(a) { return { kind: 'account', name: a.username, role: 'account', domain: a.domain }; }
+
+// The part of a login after the password (or the external provider): security question, code, suspension, bookkeeping.
+function finish(store, panel, row, ip, { otp, answer }, how) {
+  const ext = require('./extlogin'); const kind = panel === 'whm' ? 'admin' : 'account'; const actor = kind === 'admin' ? adminActor(row) : accountActor(row);
+  const fail = (status, msg) => Object.assign(new Error(msg), { status });
+  const ask = ext.question(store, kind, row.username, ip);
+  // Asked together, because a code works only once.
+  if ((row.totp_secret && !otp) || (ask && !answer)) return { needOtp: !!row.totp_secret, needAnswer: ask ? ask.text : null };
+  if (ask && !ask.ok(answer)) { recordFailure(store, ip); throw fail(401, 'The answer is wrong.'); }
+  if (row.totp_secret && !checkCode(`${panel}:${row.username}`, row.totp_secret, otp, { httpError: fail })) { recordFailure(store, ip); throw fail(401, 'The security code is invalid.'); }
+  if (kind === 'account' && row.suspended) throw fail(403, `This account is suspended${row.suspend_reason ? `: ${row.suspend_reason}` : ''}.`);
+  clearFailures(store, ip); ext.remember(store, kind, row.username, ip);
+  store.run(`UPDATE ${kind === 'admin' ? 'admins' : 'accounts'} SET last_login = ?, last_ip = ? WHERE username = ?`, Date.now(), ip || null, row.username);
+  store.run('INSERT INTO audit (time, actor, panel, ip, op, target, detail, ok) VALUES (?,?,?,?,?,?,?,1)', Date.now(), `${kind}:${row.username}`, panel, ip || null, 'auth.login', row.username, how === 'auth.login' ? null : how);
+  const must = mustDo(store, kind, row);
+  return { actor: must ? { ...actor, must } : actor, mark: markOf(row), lastLogin: row.last_login, lastIp: row.last_ip };
+}
 
 const ops = {
   // Install-time only (called by `cpd set-root-password` as root).
@@ -114,18 +132,17 @@ const ops = {
       username: v.str({ min: 1, max: 64, lower: true }),
       password: v.str({ min: 1, max: 256, trim: false }),
       otp: v.optional(v.str({ re: /^\d{6}$/ })),
+      answer: v.optional(v.str({ max: 200 })),
       ip: v.optional(v.str({ max: 64 })),
     }),
-    handler({ panel, username, password, otp, ip }, { store, audit, httpError }) {
+    handler({ panel, username, password, otp, answer, ip }, { store, httpError }) {
       const until = blockedUntil(store, ip);
       if (until) throw httpError(429, `Too many failed logins from your IP. Try again after ${new Date(until).toUTCString()}.`);
-      let row; let actor;
+      let row;
       if (panel === 'whm') {
         row = store.get('SELECT * FROM admins WHERE username = ?', username);
-        actor = row && adminActor(row);
       } else {
         row = store.get('SELECT * FROM accounts WHERE username = ?', username);
-        actor = row && accountActor(row);
       }
       const ok = verifyPassword(password, row ? row.password_hash : DUMMY) && !!row;
       if (!ok) {
@@ -133,19 +150,7 @@ const ops = {
         store.run('INSERT INTO audit (time, actor, panel, ip, op, target, ok) VALUES (?,?,?,?,?,?,0)', Date.now(), `${panel}:${username}`, panel, ip || null, 'auth.login', username);
         throw httpError(401, 'The login is invalid.');
       }
-      if (row.totp_secret) {
-        if (!otp) return { needOtp: true };
-        if (!checkCode(`${panel}:${username}`, row.totp_secret, otp, { httpError })) { recordFailure(store, ip); throw httpError(401, 'The security code is invalid.'); }
-      }
-      if (panel === 'cpanel' && row.suspended) throw httpError(403, `This account is suspended${row.suspend_reason ? `: ${row.suspend_reason}` : ''}.`);
-      clearFailures(store, ip);
-      const table = panel === 'whm' ? 'admins' : 'accounts';
-      const prev = { lastLogin: row.last_login, lastIp: row.last_ip };
-      store.run(`UPDATE ${table} SET last_login = ?, last_ip = ? WHERE username = ?`, Date.now(), ip || null, username);
-      void audit;
-      store.run('INSERT INTO audit (time, actor, panel, ip, op, target, ok) VALUES (?,?,?,?,?,?,1)', Date.now(), `${actor.kind}:${username}`, panel, ip || null, 'auth.login', username);
-      const must = mustDo(store, actor.kind, row);
-      return { actor: must ? { ...actor, must } : actor, mark: markOf(row), ...prev };
+      return finish(store, panel, row, ip, { otp, answer }, 'auth.login');
     },
   },
 
@@ -243,4 +248,4 @@ function start({ store }) {
   store.run("UPDATE audit SET detail = NULL WHERE op = 'auth.changePassword' AND detail LIKE '%\"current\"%' AND detail NOT LIKE '%\"current\":\"…\"%'");
 }
 
-module.exports = { ops, schema, start, hashPassword, verifyPassword, checkStrength, checkCode, blockedUntil, recordFailure, DEFAULT_POLICY };
+module.exports = { ops, schema, start, hashPassword, verifyPassword, checkStrength, checkCode, blockedUntil, recordFailure, DEFAULT_POLICY, finish };

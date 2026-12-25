@@ -159,7 +159,7 @@ const ops = {
     role: 'root', read: true,
     schema: v.obj({}),
     handler(_, { store }) {
-      return store.all('SELECT * FROM accounts ORDER BY username').map((a) => { const pkg = getPackage(store, a.package); return { username: a.username, domain: a.domain, owner: a.owner, package: a.package, packageShell: !!(pkg && pkg.limits.shell), shell: !!a.shell, demo: isDemo(store, a.username), suspended: !!a.suspended }; });
+      return store.all('SELECT * FROM accounts ORDER BY username').map((a) => { const pkg = getPackage(store, a.package); return { username: a.username, domain: a.domain, owner: a.owner, package: a.package, packageShell: linux.shellMode(pkg && pkg.limits), shell: a.shell, jailReady: linux.jailReady(), demo: isDemo(store, a.username), suspended: !!a.suspended }; });
     },
   },
   'acct.setDemo': {
@@ -181,13 +181,13 @@ const ops = {
   },
   'acct.setShell': {
     role: 'root',
-    schema: v.obj({ usernames: usersS, enabled: v.bool() }),
-    target: (a) => `${a.usernames.join(', ').slice(0, 200)} ${a.enabled ? 'on' : 'off'}`,
-    async handler({ usernames, enabled }, ctx) {
-      const list = uniq(usernames).map((u) => accounts.mine(ctx, u));
+    schema: v.obj({ usernames: usersS, enabled: v.bool(), jail: v.optional(v.bool(), true) }),
+    target: (a) => `${a.usernames.join(', ').slice(0, 200)} ${a.enabled ? (a.jail ? 'jailed' : 'normal') : 'off'}`,
+    async handler({ usernames, enabled, jail }, ctx) {
+      const list = uniq(usernames).map((u) => accounts.mine(ctx, u)); const mode = enabled ? (jail ? 2 : 1) : 0;
       for (const a of list) {
-        await linux.setShell(a.username, enabled);
-        ctx.store.run('UPDATE accounts SET shell = ? WHERE username = ?', enabled ? 1 : 0, a.username);
+        await linux.setShell(a.username, mode);
+        ctx.store.run('UPDATE accounts SET shell = ? WHERE username = ?', mode, a.username);
       }
       return { count: list.length };
     },
